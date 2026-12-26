@@ -1,0 +1,41 @@
+{
+  "dice": {
+    "csv_path": "results/master_audit_dice.csv",
+    "n_rows": 289,
+    "n_folds_evaluated": 5,
+    "n_unique_patients": 146,
+    "mean_dice": 0.7595,
+    "median_dice": 0.7881,
+    "n_dice_ge_090": 12,
+    "n_silent_fail_15": 0,
+    "silent_fail_15_rate_among_ge90": 0.0,
+    "n_silent_fail_25": 0,
+    "silent_fail_25_rate_among_ge90": 0.0,
+    "mean_global_ece": 0.00286,
+    "mean_foreground_ece": 0.0375,
+    "mean_fp_pred_conf_peak": 0.9645,
+    "mean_fn_pred_conf_peak": 0.9463,
+    "n_missed_lesions_dice_lt_010": 0,
+    "documented_na_rows": 289
+  },
+  "dice_bce": {
+    "csv_path": "results/master_audit_dice_bce.csv",
+    "n_rows": 289,
+    "n_folds_evaluated": 5,
+    "n_unique_patients": 146,
+    "mean_dice": 0.7457,
+    "median_dice": 0.7861,
+    "n_dice_ge_090": 18,
+    "n_silent_fail_15": 2,
+    "silent_fail_15_rate_among_ge90": 0.1111,
+    "n_silent_fail_25": 0,
+    "silent_fail_25_rate_among_ge90": 0.0,
+    "mean_global_ece": 0.003,
+    "mean_foreground_ece": 0.03861,
+    "mean_fp_pred_conf_peak": 0.9563,
+    "mean_fn_pred_conf_peak": 0.9474,
+    "n_missed_lesions_dice_lt_010": 2,
+    "documented_na_rows": 288
+  },
+  "calibration_curves_source_csv": "results/calibration_curves_source.csv"
+}

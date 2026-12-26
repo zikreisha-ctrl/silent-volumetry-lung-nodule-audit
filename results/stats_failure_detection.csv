@@ -1,0 +1,57 @@
+arm,subset,target,predictor,predictor_label,n_total,n_pos,n_neg,auroc,auroc_ci95_low,auroc_ci95_high,auprc,auprc_ci95_low,auprc_ci95_high,na_reason
+dice,dice_ge_090,silent_fail_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_090,silent_fail_25,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),12,0,12,,,,,,,single_class_in_subset
+dice,dice_ge_085,abs_vol_err_gt_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),77,27,50,0.3874,0.2467,0.5439,0.2979,0.2007,0.4414,none
+dice,dice_ge_085,abs_vol_err_gt_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),77,27,50,0.6422,0.4817,0.7991,0.5607,0.3842,0.7402,none
+dice,dice_ge_085,abs_vol_err_gt_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",77,27,50,0.6267,0.4629,0.7816,0.5336,0.3372,0.7271,none
+dice,dice_ge_085,abs_vol_err_gt_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",77,27,50,0.3785,0.2314,0.5313,0.2851,0.1934,0.4196,none
+dice,dice_ge_085,abs_vol_err_gt_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,77,27,50,0.4156,0.2735,0.5774,0.3088,0.2187,0.4552,none
+dice,dice_ge_085,abs_vol_err_gt_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),77,27,50,0.42,0.2815,0.5714,0.322,0.2054,0.5099,none
+dice,dice_ge_085,abs_vol_err_gt_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),77,27,50,0.6185,0.4774,0.747,0.4262,0.2788,0.6202,none
+dice,all_oof_test,abs_vol_err_gt_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),289,205,84,0.5592,0.485,0.6377,0.7434,0.6697,0.8241,none
+dice,all_oof_test,abs_vol_err_gt_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),289,205,84,0.5333,0.4621,0.6026,0.7801,0.7074,0.8419,none
+dice,all_oof_test,abs_vol_err_gt_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",289,205,84,0.5692,0.4986,0.6449,0.7816,0.7174,0.8429,none
+dice,all_oof_test,abs_vol_err_gt_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",289,205,84,0.5192,0.4379,0.6036,0.7315,0.6369,0.82,none
+dice,all_oof_test,abs_vol_err_gt_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,289,205,84,0.5366,0.4657,0.6105,0.7315,0.6502,0.8054,none
+dice,all_oof_test,abs_vol_err_gt_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),289,205,84,0.6111,0.5412,0.6809,0.7861,0.7137,0.8528,none
+dice,all_oof_test,abs_vol_err_gt_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),289,205,84,0.6256,0.5592,0.6918,0.8007,0.7323,0.8582,none
+dice_bce,dice_ge_090,silent_fail_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),18,2,16,0.4062,0.0,0.9412,0.1806,0.0556,0.6667,none
+dice_bce,dice_ge_090,silent_fail_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),18,2,16,0.375,0.0,0.8235,0.1422,0.0556,0.5,none
+dice_bce,dice_ge_090,silent_fail_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",18,2,16,0.4375,0.0,0.939,0.1838,0.0556,0.7292,none
+dice_bce,dice_ge_090,silent_fail_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",18,2,16,0.4688,0.0,1.0,0.3056,0.0556,1.0,none
+dice_bce,dice_ge_090,silent_fail_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,18,2,16,0.5,0.0,1.0,0.5556,0.0556,1.0,none
+dice_bce,dice_ge_090,silent_fail_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),18,2,16,0.7188,0.25,1.0,0.5909,0.0769,1.0,none
+dice_bce,dice_ge_090,silent_fail_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),18,2,16,0.625,0.1765,1.0,0.3269,0.0667,1.0,none
+dice_bce,dice_ge_090,silent_fail_25,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_090,silent_fail_25,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),18,0,18,,,,,,,single_class_in_subset
+dice_bce,dice_ge_085,abs_vol_err_gt_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),66,18,48,0.5648,0.4286,0.7037,0.32,0.2238,0.4909,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),66,18,48,0.6123,0.4565,0.7473,0.3742,0.2228,0.5769,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",66,18,48,0.6146,0.46,0.7561,0.3942,0.2427,0.6282,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",66,18,48,0.4722,0.3246,0.6386,0.2917,0.1876,0.4678,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,66,18,48,0.4954,0.3504,0.6404,0.2914,0.2004,0.4382,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),66,18,48,0.6678,0.5238,0.8043,0.405,0.2519,0.6671,none
+dice_bce,dice_ge_085,abs_vol_err_gt_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),66,18,48,0.5602,0.3989,0.7048,0.3848,0.2133,0.6158,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,native_mean_foreground_confidence,1 - native_mean_fg_conf (baseline),288,195,93,0.6697,0.6032,0.7336,0.7881,0.7264,0.8494,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,boundary_shell_entropy,boundary_shell_entropy (+/-2mm GT),289,196,93,0.52,0.4469,0.5913,0.7047,0.6337,0.7827,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,pred_boundary_shell_entropy,"pred_boundary_shell_entropy (+/-2mm pred, GT-free)",288,195,93,0.5552,0.4828,0.6274,0.7427,0.6802,0.8074,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,surface_to_volume_ratio,"surface_to_volume_ratio (mm^-1, pred)",288,195,93,0.5958,0.5225,0.6694,0.7624,0.6814,0.8449,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,signed_boundary_shell_probability_asymmetry,|signed_boundary_shell_prob_asymmetry|,288,195,93,0.6174,0.5501,0.6845,0.7606,0.7011,0.827,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,tta_volume_rel_var,tta_volume_rel_var (Var / Mean^2),289,196,93,0.5868,0.5192,0.6579,0.7378,0.6505,0.8136,none
+dice_bce,all_oof_test,abs_vol_err_gt_15,mc_dropout_volume_rel_var,mc_dropout_volume_rel_var (Var / Mean^2),289,196,93,0.6396,0.5801,0.6963,0.7899,0.7268,0.8476,none

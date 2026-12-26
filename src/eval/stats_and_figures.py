@@ -777,7 +777,7 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
         fontsize=8.0,
     )
     ax_b.set_ylabel("Expected Calibration Error (ECE)")
-    ax_b.set_title("B. Calibration Collapse: Global vs 5 mm FG vs 0–1 mm Boundary ECE", fontweight="bold")
+    ax_b.set_title("B. Global vs 5 mm FG vs 0–1 mm Boundary ECE", fontweight="bold")
 
     p_d_ece = _lookup_p(df_hyp, "dice", "foreground_ece_vs_global_ece")
     p_b_ece = _lookup_p(df_hyp, "dice_bce", "foreground_ece_vs_global_ece")

@@ -1,0 +1,176 @@
+{
+  "project_title": "Silent Volumetry Failure and Asymmetric Confidence Inversion in High-Dice Lung Nodule Segmentation",
+  "smoke_test": false,
+  "dataset": {
+    "source_repo_id": "tirandazdylan/lidc-nodule-slabs",
+    "source_url": "https://huggingface.co/datasets/tirandazdylan/lidc-nodule-slabs",
+    "compressed_download_bytes": 1116404883,
+    "compressed_download_gb": 1.0397,
+    "total_disk_footprint_gb": 1.0699,
+    "hard_caps_respected": true
+  },
+  "cohort": {
+    "total_nodules": 289,
+    "unique_patients": 146,
+    "size_bin_counts": {
+      "6-10mm": 115,
+      "<6mm": 93,
+      ">10mm": 81
+    },
+    "vendor_counts": {
+      "GE MEDICAL SYSTEMS": 91,
+      "Philips": 74,
+      "TOSHIBA": 64,
+      "SIEMENS": 60
+    },
+    "cv_n_folds": 5,
+    "oof_test_nodules_per_fold": {
+      "0": 60,
+      "1": 58,
+      "2": 54,
+      "3": 71,
+      "4": 46
+    },
+    "oof_test_patients_per_fold": {
+      "0": 30,
+      "1": 29,
+      "2": 29,
+      "3": 29,
+      "4": 29
+    }
+  },
+  "seeds": {
+    "split_seed": 42,
+    "training_seed": 42,
+    "bootstrap_seed": 42
+  },
+  "hashes": {
+    "configs": {
+      "cohort_config.yaml": "1f229bce866141a7cd8b0d9c3bfd941b19f346966c4fe9f79acc7270daf11825",
+      "eval_config.yaml": "a652fc122af69c39b312932779613ebe19b265637933f4db3135d36b4a1b32d7",
+      "figure_config.yaml": "f027206c90173373385127b1da7d2cbc4a81d053fad4b9dff174ee087538e620",
+      "train_config.yaml": "aa51a3f34054521f7eaa50b35dc32053a354a977a0e64ff529b5b4b0de39b69c"
+    },
+    "results_csvs": {
+      "calibration_curves_source.csv": "045697e72d3cb382f67e5d3b010b234704b1a2e4d8fec63d237f7db36997b890",
+      "cohort_manifest.csv": "0e5ed03e4a14c595b82e53c03f0a1277fe422ca951b5ae3b60ef4a5d22d75e39",
+      "cv_folds.csv": "edfd0045daa35de3f87a6efd66dbb7a07dbd7a713a60e25e68a20f2938a5bf5f",
+      "figure4_roc_source.csv": "9bad626d2cea550e4f035d9ee70fee2964bb521d8b8cf2e4d75054467353625f",
+      "master_audit_dice.csv": "55aef7f6644b54045cf8883ff2babedbe320ceac9aedf23e52dee6f7f6590ea6",
+      "master_audit_dice_bce.csv": "595f945b83a22ea88f3a69333e3c98ae1a81d30a08c8047e9398a02cca9149cb",
+      "splits.csv": "48492220ba80948a5091741938373c96486bb1dc03f89c7a4692981f1a8a73d8",
+      "stats_cluster_bootstrap.csv": "736293b1a3a6ece43bf5e2d448db397a7e84134f0eb15e2e4254f4637f35b9f4",
+      "stats_failure_detection.csv": "0dd3ff078e48d58a90b85ad842e7f2604427fb6b98aa37b2b1878b3469fedaa2",
+      "stats_hypothesis_tests.csv": "0750a91ac6dc1956dae456482a27dfb166c2d8d237ecc068628907e644690dd9"
+    },
+    "figures": {
+      "fig1_dice_vs_signed_volume_error.png": {
+        "sha256": "a433872fc51aad4c9173c4f7c608ed048867d4afb7fd64b3012c8ce78c139d02",
+        "size_bytes": 674867,
+        "dimensions_px": [
+          3660,
+          1620
+        ],
+        "dpi": [
+          300.0,
+          300.0
+        ]
+      },
+      "fig2_fp_fn_confidence_and_ece_gap.png": {
+        "sha256": "a8ea65b8492d0a70eda8748c6bfba50476d5f7a4573854246d9ccdac1643ffd5",
+        "size_bytes": 802110,
+        "dimensions_px": [
+          3960,
+          1680
+        ],
+        "dpi": [
+          300.0,
+          300.0
+        ]
+      },
+      "fig3_boundary_stratified_calibration.png": {
+        "sha256": "448328cce66de73317439ab5d8622e40143170fdf74849b75646c95c7b8e40e5",
+        "size_bytes": 929503,
+        "dimensions_px": [
+          3900,
+          2460
+        ],
+        "dpi": [
+          300.0,
+          300.0
+        ]
+      },
+      "fig4_failure_detector_roc.png": {
+        "sha256": "f0d5a53b734670bf622d1fe46295b47b81f9c0dfd6b66b5187a40d35a0d02e73",
+        "size_bytes": 544665,
+        "dimensions_px": [
+          3660,
+          1620
+        ],
+        "dpi": [
+          300.0,
+          300.0
+        ]
+      }
+    }
+  },
+  "verification_checks": [
+    {
+      "check": "zero_fold_patient_leakage",
+      "status": "PASS",
+      "n_patients": 146,
+      "n_folds": 5,
+      "smoke_test": false
+    },
+    {
+      "check": "master_audit_dice_integrity",
+      "status": "PASS",
+      "n_rows": 289,
+      "n_folds": 5,
+      "n_dice_ge_090": 12,
+      "n_silent_fail_15": 0,
+      "n_silent_fail_25": 0
+    },
+    {
+      "check": "master_audit_dice_bce_integrity",
+      "status": "PASS",
+      "n_rows": 289,
+      "n_folds": 5,
+      "n_dice_ge_090": 18,
+      "n_silent_fail_15": 2,
+      "n_silent_fail_25": 0
+    },
+    {
+      "check": "figure_source_and_stats_exact_match",
+      "status": "PASS"
+    },
+    {
+      "check": "four_figures_300dpi",
+      "status": "PASS",
+      "count": 4
+    }
+  ],
+  "environment": {
+    "seed": 42,
+    "versions": {
+      "python": "3.12.16",
+      "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "pyarrow": "27.0.0",
+      "pydicom": "3.0.2",
+      "nibabel": "5.5.0",
+      "sklearn": "1.10.0",
+      "matplotlib": "3.11.2",
+      "seaborn": "0.13.2",
+      "torch": "2.16.0+cpu",
+      "yaml": "6.0.5",
+      "huggingface_hub": "2.8.0"
+    },
+    "hardware": {
+      "cuda_available": false,
+      "device_name": "cpu"
+    }
+  }
+}

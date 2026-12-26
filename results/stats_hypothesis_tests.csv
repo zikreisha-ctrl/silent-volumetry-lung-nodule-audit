@@ -1,0 +1,30 @@
+comparison,arm,metric,test_name,n_group1,n_group2,median_group1,median_group2,median_diff,paired_mean_diff,paired_diff_ci95_low,paired_diff_ci95_high,statistic,p_value
+dice_vs_dice_bce_paired,dice_vs_dice_bce,dice,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.788136,0.786054,0.006353,0.0138,0.002874,0.025897,16949.0,0.004869872449844956
+dice_vs_dice_bce_paired,dice_vs_dice_bce,abs_volume_error_pct,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,26.0726,25.9649,-0.7485,-3.965042,-7.78357,-0.018028,18165.0,0.13509681993681366
+dice_vs_dice_bce_paired,dice_vs_dice_bce,signed_volume_error_pct,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,4.4335,5.1852,-0.9346,-4.262083,-9.55254,0.910042,19026.5,0.24457298980952513
+dice_vs_dice_bce_paired,dice_vs_dice_bce,global_ece,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.001699,0.001754,-5.9e-05,-0.000139,-0.000297,1.6e-05,19011.0,0.17213118612898848
+dice_vs_dice_bce_paired,dice_vs_dice_bce,foreground_ece,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.025907,0.025319,-0.000447,-0.001103,-0.003192,0.000872,20012.5,0.5085685325684159
+dice_vs_dice_bce_paired,dice_vs_dice_bce,fp_pred_conf_peak,Wilcoxon signed-rank + paired patient-cluster bootstrap,277,277,1.0,0.997559,0.0,0.006839,-0.003937,0.018686,5943.0,5.5729860083713026e-05
+dice_vs_dice_bce_paired,dice_vs_dice_bce,fn_pred_conf_peak,Wilcoxon signed-rank + paired patient-cluster bootstrap,271,271,0.99988,0.999325,2.4e-05,0.00242,-0.007322,0.012014,13659.0,0.0005902169625468763
+dice_vs_dice_bce_paired,dice_vs_dice_bce,fp_vs_fn_pred_conf_peak_gap,Wilcoxon signed-rank + paired patient-cluster bootstrap,259,259,2.5e-05,2e-06,0.001034,0.00489,-0.010749,0.022055,14552.0,0.05850827814790595
+dice_vs_dice_bce_paired,dice_vs_dice_bce,fp_vs_fn_pred_conf_mean_gap,Wilcoxon signed-rank + paired patient-cluster bootstrap,259,259,-0.030573,-0.027917,-0.00462,-0.00768,-0.019932,0.004786,16028.5,0.5039241263202924
+dice_vs_dice_bce_paired,dice_vs_dice_bce,boundary_distance_bin_0_1mm_ece,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.203768,0.193482,-0.000705,0.001577,-0.005805,0.008861,20039.0,0.5205929151464497
+dice_vs_dice_bce_paired,dice_vs_dice_bce,boundary_shell_entropy,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.149558,0.164548,-0.014413,-0.015567,-0.018381,-0.012613,6007.0,7.717335692564273e-26
+dice_vs_dice_bce_paired,dice_vs_dice_bce,tta_volume_rel_var,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.003595,0.00246,0.000347,-0.01077,-0.035361,0.003482,18653.0,0.1058446787346929
+dice_vs_dice_bce_paired,dice_vs_dice_bce,mc_dropout_volume_rel_var,Wilcoxon signed-rank + paired patient-cluster bootstrap,289,289,0.000256,0.000137,0.000108,0.001191,0.000341,0.002299,11268.0,9.70839985009312e-12
+fp_pred_conf_peak_vs_fn_pred_conf_peak,dice,fp_pred_conf_peak - fn_pred_conf_peak,Wilcoxon signed-rank (paired),268,268,1.0,0.999802,2.7e-05,0.018943,,,15165.5,0.03105045477265515
+fp_pred_conf_mean_vs_fn_pred_conf_mean,dice,fp_pred_conf_mean - fn_pred_conf_mean,Wilcoxon signed-rank (paired),268,268,0.690593,0.715288,-0.028515,-0.023721,,,13304.0,0.00020274964094247857
+foreground_ece_vs_global_ece,dice,foreground_ece - global_ece,Wilcoxon signed-rank (paired),289,289,0.025907,0.001699,0.023983,0.034641,,,0.0,3.834017178359902e-49
+boundary_0_1mm_vs_foreground_ece,dice,boundary_distance_bin_0_1mm_ece - foreground_ece,Wilcoxon signed-rank (paired),289,289,0.203768,0.025907,0.170207,0.174498,,,0.0,3.834017178359902e-49
+boundary_0_1mm_vs_gt5mm_ece,dice,boundary_distance_bin_0_1mm_ece - boundary_distance_bin_gt5mm_ece,Wilcoxon signed-rank (paired),289,289,0.203768,2.8e-05,0.202914,0.211824,,,0.0,3.833991328648574e-49
+size_bin_<6mm_vs_>10mm,dice,abs_volume_error_pct,Mann-Whitney U (independent),93,81,48.8889,21.7675,27.1214,,,,5122.5,4.320028155741181e-05
+size_bin_<6mm_vs_>10mm,dice,foreground_ece,Mann-Whitney U (independent),93,81,0.020033,0.049899,-0.029866,,,,1354.0,3.4079409517265387e-13
+size_bin_<6mm_vs_>10mm,dice,dice,Mann-Whitney U (independent),93,81,0.733945,0.824837,-0.090892,,,,2071.0,3.154695045288442e-07
+fp_pred_conf_peak_vs_fn_pred_conf_peak,dice_bce,fp_pred_conf_peak - fn_pred_conf_peak,Wilcoxon signed-rank (paired),267,267,0.99707,0.999262,-0.000233,0.007783,,,17510.5,0.76441396855755
+fp_pred_conf_mean_vs_fn_pred_conf_mean,dice_bce,fp_pred_conf_mean - fn_pred_conf_mean,Wilcoxon signed-rank (paired),267,267,0.680744,0.702764,-0.029336,-0.020148,,,13658.0,0.000808027380946493
+foreground_ece_vs_global_ece,dice_bce,foreground_ece - global_ece,Wilcoxon signed-rank (paired),289,289,0.025319,0.001754,0.023241,0.035606,,,0.0,3.834017178359902e-49
+boundary_0_1mm_vs_foreground_ece,dice_bce,boundary_distance_bin_0_1mm_ece - foreground_ece,Wilcoxon signed-rank (paired),289,289,0.193482,0.025319,0.165083,0.171818,,,0.0,3.834017178359902e-49
+boundary_0_1mm_vs_gt5mm_ece,dice_bce,boundary_distance_bin_0_1mm_ece - boundary_distance_bin_gt5mm_ece,Wilcoxon signed-rank (paired),289,289,0.193482,4.7e-05,0.193434,0.210181,,,0.0,3.834017178359902e-49
+size_bin_<6mm_vs_>10mm,dice_bce,abs_volume_error_pct,Mann-Whitney U (independent),93,81,44.1748,20.9265,23.2483,,,,5470.0,2.7752660969481907e-07
+size_bin_<6mm_vs_>10mm,dice_bce,foreground_ece,Mann-Whitney U (independent),93,81,0.01972,0.047122,-0.027402,,,,1616.0,8.771497725659096e-11
+size_bin_<6mm_vs_>10mm,dice_bce,dice,Mann-Whitney U (independent),93,81,0.72103,0.836364,-0.115334,,,,1879.0,1.2464601769016026e-08

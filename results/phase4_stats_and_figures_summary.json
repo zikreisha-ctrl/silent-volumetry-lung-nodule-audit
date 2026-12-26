@@ -1,0 +1,52 @@
+{
+  "bootstrap_csv": "results/stats_cluster_bootstrap.csv",
+  "hypothesis_tests_csv": "results/stats_hypothesis_tests.csv",
+  "failure_detection_csv": "results/stats_failure_detection.csv",
+  "figure4_roc_source_csv": "results/figure4_roc_source.csv",
+  "figures_verified_300dpi": {
+    "fig1": {
+      "path": "figures/fig1_dice_vs_signed_volume_error.png",
+      "size_px": [
+        3660,
+        1620
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ]
+    },
+    "fig2": {
+      "path": "figures/fig2_fp_fn_confidence_and_ece_gap.png",
+      "size_px": [
+        3960,
+        1680
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ]
+    },
+    "fig3": {
+      "path": "figures/fig3_boundary_stratified_calibration.png",
+      "size_px": [
+        3900,
+        2460
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ]
+    },
+    "fig4": {
+      "path": "figures/fig4_failure_detector_roc.png",
+      "size_px": [
+        3660,
+        1620
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ]
+    }
+  }
+}
