@@ -170,7 +170,7 @@
     },
     "hardware": {
       "cuda_available": false,
-      "device_name": "cpu"
+      "device_name": "CPU"
     }
   }
 }

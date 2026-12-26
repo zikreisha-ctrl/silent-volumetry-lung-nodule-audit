@@ -23,6 +23,7 @@ import yaml
 from src.data.splits import verify_zero_fold_leakage, verify_zero_patient_leakage
 from src.metrics.audit_metrics import audit_single_nodule, compute_binary_ece
 from src.metrics.geometry import compute_signed_distance_mm
+from src.utils.seeding import get_hardware_provenance
 
 
 REQUIRED_MASTER_COLUMNS = [
@@ -308,6 +309,36 @@ def evaluate_arm(
     return df, calib_rows
 
 
+def _collect_training_hardware_provenance(
+    pred_root: Path,
+    arm: str,
+    arch: str,
+    smoke_test: bool,
+) -> List[str]:
+    """Read deduplicated GPU/CPU device names logged in fold run_metadata.json files if present."""
+    arm_root = pred_root / (f"{arm}_{arch}_smoke" if smoke_test else f"{arm}_{arch}")
+    if not arm_root.exists():
+        return []
+    devices: List[str] = []
+    meta_paths = sorted(arm_root.glob("fold_*/run_metadata.json"))
+    legacy_meta = arm_root / "run_metadata.json"
+    if legacy_meta.exists():
+        meta_paths.append(legacy_meta)
+    for mp in meta_paths:
+        try:
+            meta = json.loads(mp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        dev = (
+            meta.get("device_name")
+            or (meta.get("hardware") or {}).get("device_name")
+            or ((meta.get("environment") or {}).get("hardware") or {}).get("device_name")
+        )
+        if dev and str(dev) not in devices:
+            devices.append(str(dev))
+    return devices
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 Unified Out-of-Fold Audit Engine across both loss arms.")
     parser.add_argument("--eval-config", type=Path, default=Path("configs/eval_config.yaml"))
@@ -330,7 +361,12 @@ def main() -> None:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     all_calib_rows: List[Dict[str, Any]] = []
-    summary: Dict[str, Any] = {}
+    hardware_info = get_hardware_provenance()
+    summary: Dict[str, Any] = {
+        "device_name": hardware_info["device_name"],
+        "hardware": hardware_info,
+        "training_hardware": {},
+    }
 
     for arm in ["dice", "dice_bce"]:
         df_arm, calib_rows = evaluate_arm(
@@ -355,6 +391,13 @@ def main() -> None:
         documented_na_rows = int((df_arm["na_reason"] != "none").sum())
         fp_mean_v = float(df_arm["fp_pred_conf_peak"].mean(skipna=True))
         fn_mean_v = float(df_arm["fn_pred_conf_peak"].mean(skipna=True))
+
+        summary["training_hardware"][arm] = _collect_training_hardware_provenance(
+            pred_root=args.pred_root,
+            arm=arm,
+            arch=args.arch,
+            smoke_test=bool(args.smoke_test),
+        )
 
         summary[arm] = {
             "csv_path": str(out_csv),

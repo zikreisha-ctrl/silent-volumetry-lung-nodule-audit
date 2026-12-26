@@ -182,3 +182,30 @@ def test_documented_na_reason_when_zero_fp_or_fn() -> None:
     assert "no_fp_voxels" in row["na_reason"]
     assert "no_fn_voxels" in row["na_reason"]
     assert "missed_lesion_peak_fg_prob:dice_ge_0.10" in row["na_reason"]
+
+
+def test_hardware_provenance_and_audit_training_device_collection(tmp_path: Path) -> None:
+    import json
+    import torch
+
+    from src.eval.audit_engine import _collect_training_hardware_provenance
+    from src.utils.seeding import get_hardware_provenance
+
+    hw = get_hardware_provenance()
+    expected_name = str(torch.cuda.get_device_name(0)) if torch.cuda.is_available() else "CPU"
+    assert hw["device_name"] == expected_name
+    assert hw["cuda_available"] is bool(torch.cuda.is_available())
+
+    # Verify audit_engine collects deduplicated training device_name across both new & legacy metadata layouts
+    f0 = tmp_path / "dice_unet3d" / "fold_0"
+    f1 = tmp_path / "dice_unet3d" / "fold_1"
+    f0.mkdir(parents=True)
+    f1.mkdir(parents=True)
+    (f0 / "run_metadata.json").write_text(json.dumps({"device_name": "NVIDIA L4"}), encoding="utf-8")
+    (f1 / "run_metadata.json").write_text(
+        json.dumps({"environment": {"hardware": {"device_name": "NVIDIA L4"}}}), encoding="utf-8"
+    )
+    assert _collect_training_hardware_provenance(tmp_path, arm="dice", arch="unet3d", smoke_test=False) == [
+        "NVIDIA L4"
+    ]
+

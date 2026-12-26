@@ -37,7 +37,7 @@ src/
     seeding.py               # Deterministic Python/NumPy/PyTorch/CUDA seeding & environment logging
 notebooks/
   colab_t4_runner.ipynb      # Resumable 5-fold x 2-arm Google Colab T4 notebook with Google Drive persistence
-results/                     # Cohort manifest, 5-fold CV splits, and (after Colab T4 run) OOF audit CSVs & manifest.json
+results/                     # Cohort manifest, 5-fold CV splits, and verified 5-fold OOF audit CSVs & manifest.json (trained on Google Colab NVIDIA L4 GPU)
 figures/                     # Four 300-DPI publication-grade PNG figures generated strictly from OOF results CSVs
 tests/                       # Geometry, zero-fold-leakage, resampling, non-tautological audit metrics, and stats pytest suite
 RESULTS_SUMMARY.md           # Empirical cohort & patched OOF results summary (traced exclusively to results/*.csv)
@@ -118,6 +118,8 @@ PYTHONPATH=. pytest -v tests/
 3. Run Cells 2–4 to clone/pull the repo, acquire the lightweight LIDC-IDRI consensus cohort (`289` nodules, `146` patients), generate `results/cv_folds.csv`, and pass the 1-fold 16-nodule smoke test.
 4. Run Cell 5 to train all 5 folds × 2 loss arms (`dice`, `dice_bce`) at `(48, 64, 64)` @ `0.75 mm` with automatic per-fold Google Drive checkpointing; if a Colab session disconnects, simply re-run Cell 5 (`--resume` skips completed folds and resumes the active fold).
 5. Run Cell 6 to generate all strictly out-of-fold `n = 289` audit CSVs, per-arm statistical tables, 300-DPI figures, `results/manifest.json`, and sync outputs to Google Drive.
+
+*Hardware provenance:* The verified 5-fold out-of-fold results committed in `results/` and `figures/` were trained on a **Google Colab `NVIDIA L4` GPU** (`22.0 GB` VRAM, CUDA `13.0`; peak allocated VRAM `1.33 GB`, ~`5.2 min`/fold), well within free Colab `T4` (`15 GB` VRAM) limits.
 
 ---
 

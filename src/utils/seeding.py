@@ -52,6 +52,23 @@ def make_worker_init_fn(base_seed: int):
     return _init_fn
 
 
+def get_hardware_provenance() -> Dict[str, Any]:
+    """Capture exact GPU/CPU device provenance for training and audit metadata."""
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return {
+                "cuda_available": True,
+                "cuda_version": str(torch.version.cuda),
+                "device_name": str(torch.cuda.get_device_name(0)),
+                "vram_gb": round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 3),
+            }
+    except ImportError:
+        pass
+    return {"cuda_available": False, "device_name": "CPU"}
+
+
 def collect_environment_info(seed: int) -> Dict[str, Any]:
     """Capture exact software and hardware versions for reproducibility manifests."""
     versions: Dict[str, str] = {
@@ -78,22 +95,8 @@ def collect_environment_info(seed: int) -> Dict[str, Any]:
         except ImportError:
             versions[pkg] = "not_installed"
 
-    cuda_info: Dict[str, Any] = {"cuda_available": False, "device_name": "cpu"}
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            cuda_info = {
-                "cuda_available": True,
-                "cuda_version": str(torch.version.cuda),
-                "device_name": torch.cuda.get_device_name(0),
-                "vram_gb": round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 3),
-            }
-    except ImportError:
-        pass
-
     return {
         "seed": seed,
         "versions": versions,
-        "hardware": cuda_info,
+        "hardware": get_hardware_provenance(),
     }

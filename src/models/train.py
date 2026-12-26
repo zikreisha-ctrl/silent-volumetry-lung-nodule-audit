@@ -40,7 +40,12 @@ from src.metrics.geometry import compute_physical_volume_mm3
 from src.models.losses import build_loss
 from src.models.unet25d import FallbackUNet25D
 from src.models.unet3d import LightweightUNet3D
-from src.utils.seeding import collect_environment_info, make_worker_init_fn, seed_everything
+from src.utils.seeding import (
+    collect_environment_info,
+    get_hardware_provenance,
+    make_worker_init_fn,
+    seed_everything,
+)
 
 
 def build_model(arch: str, model_cfg: dict) -> nn.Module:
@@ -487,12 +492,22 @@ def train_single_fold(
                 f"val_loss={mean_val_loss:.4f} val_dice={mean_val_dice:.4f} | {ep_sec:.1f}s"
             )
 
+    hardware_info = get_hardware_provenance()
+    device_name = hardware_info["device_name"]
+
     if not predict_only and end_epoch < epochs:
         print(
             f"[CHUNK DONE] fold={fold_id} completed through epoch {end_epoch}/{epochs}; "
             f"re-run with --resume to continue."
         )
-        return {"fold": fold_id, "completed": False, "epochs_completed": end_epoch}
+        return {
+            "fold": fold_id,
+            "completed": False,
+            "epochs_completed": end_epoch,
+            "device": str(device),
+            "device_name": device_name,
+            "hardware": hardware_info,
+        }
 
     # Load best inner-val checkpoint for strictly out-of-fold test inference & prediction export
     eval_ckpt = best_ckpt_path if best_ckpt_path.exists() else last_ckpt_path
@@ -534,6 +549,8 @@ def train_single_fold(
         "eval_splits": eval_split_list,
         "patient_leakage_verified_zero": True,
         "device": str(device),
+        "device_name": device_name,
+        "hardware": hardware_info,
         "peak_vram_mb": peak_vram_mb,
         "peak_rss_ram_mb": peak_ram_mb,
         "wall_time_sec": round(total_sec, 2),
@@ -661,10 +678,13 @@ def main() -> None:
         )
         fold_metas.append(fmeta)
 
+    hardware_info = get_hardware_provenance()
     summary = {
         "arm": args.arm,
         "arch": arch,
         "smoke_test": bool(args.smoke_test),
+        "device_name": hardware_info["device_name"],
+        "hardware": hardware_info,
         "folds_requested": folds_to_run,
         "folds_completed": [m["fold"] for m in fold_metas if m.get("completed")],
         "fold_results": fold_metas,
