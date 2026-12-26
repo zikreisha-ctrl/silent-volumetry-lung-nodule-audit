@@ -1,0 +1,21 @@
+figures:
+  dpi: 300
+  format: "png"
+  font_family: "DejaVu Sans"
+  base_font_size: 10
+  title_font_size: 11.5
+  label_font_size: 10
+  palette:
+    dice: "#C0392B"
+    dice_bce: "#1F618D"
+    silent_15: "#E67E22"
+    silent_25: "#8E44AD"
+    small: "#2E86C1"
+    medium: "#D68910"
+    large: "#1E8449"
+    neutral: "#566573"
+  filenames:
+    fig1: "fig1_dice_vs_signed_volume_error.png"
+    fig2: "fig2_fp_fn_confidence_and_ece_gap.png"
+    fig3: "fig3_boundary_stratified_calibration.png"
+    fig4: "fig4_failure_detector_roc.png"

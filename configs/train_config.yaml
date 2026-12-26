@@ -1,0 +1,53 @@
+model:
+  primary_arch: "unet3d"
+  fallback_arch: "unet25d"
+  base_channels: 12
+  dropout_p: 0.15
+  in_channels_3d: 4
+  in_slices_25d: 5
+  init_head_bias: -1.5
+
+patch:
+  # 1.0 mm isotropic working grid: (Z=32, Y=48, X=48) => (32.0 mm x 48.0 mm x 48.0 mm) physical FOV
+  # Verified on Phase 1 cohort (n=289): max GT Z extent = 30.0 mm, max Y = 36.7 mm, max X = 38.1 mm (0/289 clipped)
+  working_spacing_mm: 1.0
+  shape_zyx: [32, 48, 48]
+  hu_clip_min: -1000.0
+  hu_clip_max: 400.0
+  use_coord_channels: true
+
+training:
+  seed: 42
+  epochs: 35
+  smoke_test_epochs: 2
+  smoke_test_nodules: 16
+  batch_size_gpu: 8
+  batch_size_cpu: 4
+  learning_rate: 0.002
+  weight_decay: 0.0001
+  grad_clip_norm: 1.0
+  num_workers: 0
+
+augmentation:
+  random_shift_mm: 3.0
+  random_flips: true
+  hu_shift_std: 0.03
+  hu_noise_std: 0.02
+
+losses:
+  dice:
+    smooth: 1.0
+  dice_bce:
+    dice_weight: 0.5
+    bce_weight: 0.5
+    smooth: 1.0
+
+inference:
+  prob_threshold: 0.5
+  tta_flips:
+    - []
+    - [2]
+    - [1]
+    - [1, 2]
+  mc_dropout_passes: 8
+  eval_splits: ["val", "test"]

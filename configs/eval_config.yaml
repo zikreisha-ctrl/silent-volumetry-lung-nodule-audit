@@ -1,0 +1,29 @@
+audit:
+  prob_threshold: 0.5
+  dice_high_threshold: 0.90
+  silent_fail_pct_15: 15.0
+  silent_fail_pct_25: 25.0
+  ece_n_bins: 15
+  foreground_roi_dilation_mm: 5.0
+  boundary_shell_halfwidth_mm: 2.0
+  boundary_distance_bins_mm:
+    - name: "0_1mm"
+      low: 0.0
+      high: 1.0
+    - name: "1_2mm"
+      low: 1.0
+      high: 2.0
+    - name: "2_5mm"
+      low: 2.0
+      high: 5.0
+    - name: "gt5mm"
+      low: 5.0
+      high: 10000.0
+  connectivity_3d: 26
+
+statistics:
+  bootstrap_resamples: 2000
+  bootstrap_seed: 42
+  alpha: 0.05
+  primary_eval_splits: ["val", "test"]
+  strict_test_split: ["test"]

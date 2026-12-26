@@ -1,0 +1,59 @@
+{
+  "dataset_repo_id": "tirandazdylan/lidc-nodule-slabs",
+  "dataset_url": "https://huggingface.co/datasets/tirandazdylan/lidc-nodule-slabs",
+  "compressed_download_bytes": 1116404883,
+  "compressed_download_gb": 1.0397,
+  "dicom_streamed_bytes": 1871317356,
+  "dicom_streamed_gb": 1.7428,
+  "processed_crops_bytes": 32370469,
+  "processed_crops_gb": 0.0301,
+  "total_disk_footprint_bytes": 1148775352,
+  "total_disk_footprint_gb": 1.0699,
+  "hard_cap_compressed_gb": 15.0,
+  "hard_cap_extracted_gb": 40.0,
+  "series_processed": 150,
+  "total_nodule_groups_detected": 362,
+  "reader_count_histogram": {
+    "1": 45,
+    "2": 28,
+    "3": 100,
+    "4": 189
+  },
+  "cohort_nodules": 289,
+  "cohort_unique_patients": 146,
+  "size_bin_counts": {
+    "6-10mm": 115,
+    "<6mm": 93,
+    ">10mm": 81
+  },
+  "vendor_counts": {
+    "GE MEDICAL SYSTEMS": 91,
+    "Philips": 74,
+    "TOSHIBA": 64,
+    "SIEMENS": 60
+  },
+  "skipped_groups": [],
+  "environment": {
+    "seed": 42,
+    "versions": {
+      "python": "3.12.16",
+      "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "pyarrow": "27.0.0",
+      "pydicom": "3.0.2",
+      "nibabel": "5.5.0",
+      "sklearn": "1.10.0",
+      "matplotlib": "3.11.2",
+      "seaborn": "0.13.2",
+      "torch": "2.16.0+cpu",
+      "yaml": "6.0.5",
+      "huggingface_hub": "2.8.0"
+    },
+    "hardware": {
+      "cuda_available": false,
+      "device_name": "cpu"
+    }
+  }
+}

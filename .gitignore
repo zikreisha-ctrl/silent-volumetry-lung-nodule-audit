@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+
+# Raw downloaded dataset caches & large binary artifacts (reproducible via scripts)
+data/raw/
+data/processed/
+checkpoints/
+predictions/
+*.parquet
+*.dcm
+*.nii.gz
+*.pt
+*.pth
+
+# OS / Editor
+.DS_Store
+.ipynb_checkpoints/
+*.swp

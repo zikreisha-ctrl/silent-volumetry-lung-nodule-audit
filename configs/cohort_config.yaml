@@ -1,0 +1,44 @@
+dataset:
+  name: "tirandazdylan/lidc-nodule-slabs"
+  repo_id: "tirandazdylan/lidc-nodule-slabs"
+  url: "https://huggingface.co/datasets/tirandazdylan/lidc-nodule-slabs"
+  license: "CC-BY-3.0"
+  hard_cap_compressed_gb: 15.0
+  hard_cap_extracted_gb: 40.0
+
+consensus:
+  min_readers: 3
+  fallback_min_readers: 2
+  min_target_nodules: 250
+  max_target_nodules: 400
+  voxel_consensus_fraction: 0.5
+  allow_single_reader: false
+  z_match_tolerance_mm: 0.01
+  z_spacing_uniformity_tol_mm: 0.05
+
+size_bins_mm:
+  small_max: 6.0
+  medium_max: 10.0
+
+crop:
+  # Extract 3D nodule-centered crops at native physical voxel spacing
+  # Physical context margin around nodule bounding box (mm), bounded by slab
+  xy_crop_voxels: 64
+  z_crop_voxels: 32
+  hu_clip_min: -1000.0
+  hu_clip_max: 400.0
+
+splits:
+  seed: 42
+  train_frac: 0.65
+  val_frac: 0.15
+  test_frac: 0.20
+  group_by: "patient_id"
+  stratify_by: "patient_primary_size_bin"
+
+paths:
+  raw_dir: "data/raw/lidc_nodule_slabs"
+  processed_dir: "data/processed/nodule_crops"
+  cohort_manifest_csv: "results/cohort_manifest.csv"
+  split_csv: "results/splits.csv"
+  acquisition_stats_json: "results/phase1_acquisition_stats.json"
