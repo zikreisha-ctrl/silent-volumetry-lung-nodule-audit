@@ -1,0 +1,425 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Page Geometry & Typography (Classic Medical Physics / Radiology Preprint) ---
+\usepackage[a4paper, top=22mm, bottom=22mm, left=22mm, right=22mm, headheight=15pt]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+
+% --- Mathematics ---
+\usepackage{amsmath, amssymb, mathtools}
+
+% --- Tables, Figures, Citations ---
+\usepackage{graphicx}
+\graphicspath{{../figures/}{./}}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[font=small, labelfont=bf, labelsep=period, skip=6pt]{caption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{cite}
+\usepackage{url}
+
+% --- Restrained Link Styling (Monochrome-friendly dark ink) ---
+\definecolor{linkink}{RGB}{25, 45, 85}
+\usepackage[
+  colorlinks=true,
+  linkcolor=linkink,
+  citecolor=linkink,
+  urlcolor=linkink,
+  pdftitle={Silent Volumetry Failure and Boundary Calibration Collapse in High-Dice 3D Lung Nodule Segmentation},
+  pdfauthor={Muiz Zikri}
+]{hyperref}
+
+% --- Traditional Academic Paragraph Formatting ---
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{0pt}
+\linespread{1.08}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+% --- Minimal Running Header & Footer ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\textit{Silent Volumetry Failure and Boundary Calibration in Lung Nodule Segmentation}}
+\fancyhead[R]{\footnotesize Zikri}
+\fancyfoot[C]{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Clean Black Section Headings ---
+\makeatletter
+\renewcommand\section{\@startsection {section}{1}{\z@}%
+  {-2.6ex \@plus -0.6ex \@minus -0.2ex}%
+  {1.1ex \@plus 0.2ex}%
+  {\normalfont\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-1.8ex \@plus -0.4ex \@minus -0.2ex}%
+  {0.7ex \@plus 0.2ex}%
+  {\normalfont\normalsize\bfseries}}
+\makeatother
+
+\begin{document}
+
+% ==============================================================================
+% TITLE BLOCK
+% ==============================================================================
+\thispagestyle{plain}
+\begin{center}
+  {\Large\bfseries Silent Volumetry Failure and Boundary Calibration Collapse in High-Dice 3D Lung Nodule Segmentation: An Out-of-Fold LIDC-IDRI Audit\par}
+  \vspace{10pt}
+  {\normalsize Muiz Zikri\par}
+  \vspace{3pt}
+  {\small\textit{Foundation in Science (Pre-USM Medicine / Life Sciences), Kolej MARA Kulim, Kedah, Malaysia}\par}
+  \vspace{2pt}
+  {\footnotesize Code and data repository: \url{https://github.com/zikreisha-ctrl/silent-volumetry-lung-nodule-audit}\par}
+\end{center}
+
+\vspace{6pt}
+
+% ==============================================================================
+% STRUCTURED ABSTRACT
+% ==============================================================================
+\noindent\rule{\linewidth}{0.6pt}
+\vspace{2pt}
+
+\noindent\textbf{Abstract}
+
+\vspace{3pt}
+\noindent\textbf{Background:} Automated 3D segmentation models for CT lung nodule volumetry are commonly evaluated using global Dice similarity coefficients and whole-volume expected calibration error (ECE). Whether these summary metrics detect clinically meaningful volume errors at the lesion boundary remains unclear.
+
+\vspace{3pt}
+\noindent\textbf{Purpose:} To determine how often high-Dice ($\ge 0.85$ and $\ge 0.90$) 3D lung nodule segmentations breach $\pm 15\%$ and $\pm 25\%$ physical volume repeatability bounds, to measure calibration error as a function of physical distance from the nodule surface, to evaluate false-positive (FP) and false-negative (FN) confidence on a symmetric non-tautological scale, and to test ground-truth-free (GT-free) predictors of volumetric failure.
+
+\vspace{3pt}
+\noindent\textbf{Materials and Methods:} This retrospective study analyzed 289 multi-radiologist consensus lung nodules ($K \ge 3$ readers; 146 patients across four CT vendors) from LIDC-IDRI. Identical 3D CoordConv U-Net models (789,553 parameters) were trained using deterministic 5-fold patient-level stratified cross-validation under two loss functions: Pure Soft Dice (\texttt{dice}) and $0.5\,\text{Dice} + 0.5\,\text{BCE}$ (\texttt{dice\_bce}). Predicted probability maps were resampled back to each nodule's native DICOM voxel grid prior to physical volumetry, Euclidean distance-stratified ECE, predicted-class error confidence ($P(\text{fg})$ on FPs vs.\ $1-P(\text{fg})$ on FNs, both in $[0.5, 1.0]$), and per-arm failure-detection AUROC/AUPRC analysis. Confidence intervals used patient-level cluster bootstrapping ($B = 2{,}000$; 146 clusters); cross-arm and paired comparisons used Wilcoxon signed-rank tests.
+
+\vspace{3pt}
+\noindent\textbf{Results:} Mean native 3D Dice was 0.7595 (95\% CI: 0.7420--0.7767) for \texttt{dice} and 0.7457 (0.7245--0.7676) for \texttt{dice\_bce} ($p = 0.0049$). Analytically, $\text{Dice} \ge 0.90$ restricts relative volume error to $[-18.18\%, +22.22\%]$, making $\pm 25\%$ errors impossible ($0/12$ in \texttt{dice}; $0/18$ in \texttt{dice\_bce}) while permitting $\pm 15\%$ errors. Empirically, $2/18$ (11.1\%, 95\% CI: 0.0\%--27.8\%) nodules with $\text{Dice} \ge 0.90$ in \texttt{dice\_bce} breached $\pm 15\%$, as did $27/77$ (35.1\%) in \texttt{dice} and $18/66$ (27.3\%) in \texttt{dice\_bce} at $\text{Dice} \ge 0.85$. Nodules $<6\,$mm had more than twice the median absolute volume error of $>10\,$mm nodules (48.89\% vs.\ 21.77\%, $p = 4.32 \times 10^{-5}$ in \texttt{dice}; 44.17\% vs.\ 20.93\%, $p = 2.78 \times 10^{-7}$ in \texttt{dice\_bce}). Global ECE was 0.00286 (\texttt{dice}) and 0.00300 (\texttt{dice\_bce}), but ECE within $0$--$1\,$mm of the nodule surface rose to 0.21200 ($\sim 74\times$) and 0.21042 ($\sim 70\times$; both $p = 3.83 \times 10^{-49}$). On the $[0.5, 1.0]$ predicted-class scale, peak error confidence was near 1.0 for both FPs and FNs (medians 0.9971--1.0000). Among high-Dice cases, native foreground confidence failed to flag $>15\%$ volume errors (AUROC 0.3874--0.5648), whereas GT-free predicted boundary-shell entropy (AUROC 0.6267 in \texttt{dice} $\text{Dice} \ge 0.85$) and test-time augmentation (TTA) relative volume variance (AUROC 0.7188 in \texttt{dice\_bce} $\text{Dice} \ge 0.90$; 0.6678 at $\text{Dice} \ge 0.85$) improved discrimination.
+
+\vspace{3pt}
+\noindent\textbf{Conclusion:} High 3D Dice and low global ECE do not rule out clinically significant lung nodule volume errors. Boundary-stratified calibration audits and GT-free boundary-entropy or perturbation-variance metrics provide more reliable runtime quality assurance.
+
+\vspace{2pt}
+\noindent\rule{\linewidth}{0.6pt}
+
+% ==============================================================================
+% 1. INTRODUCTION
+% ==============================================================================
+\section{Introduction}
+
+Serial volumetric CT assessment plays a central role in lung cancer screening and the workup of incidental pulmonary nodules. In the NELSON randomized screening trial, volume-based nodule management reduced lung-cancer mortality while keeping false-positive interventions low \cite{dekoning2020nelson}. Both the Fleischner Society guidelines \cite{macmahon2017fleischner} and the RSNA Quantitative Imaging Biomarkers Alliance (QIBA) Small Lung Nodule Volumetry Profile \cite{qiba2023profile} rely on tight physical volume repeatability bounds (typically $\pm 15\%$ to $\pm 25\%$, depending on nodule diameter and acquisition parameters) to distinguish true biological growth from measurement noise. An automated segmentation error of $15\%$--$25\%$ can therefore alter surveillance intervals or prompt unnecessary invasive procedures.
+
+In practice, 3D deep learning segmentation models are still benchmarked and gated mainly by the Dice Similarity Coefficient (DSC), occasionally supplemented by whole-volume Expected Calibration Error (ECE) \cite{guo2017calibration, maierhein2024metrics}. As noted in recent validation guidelines \cite{maierhein2024metrics}, overlap metrics do not map one-to-one onto downstream quantitative biomarkers. A binary mask with $\text{Dice} \ge 0.85$ or $\ge 0.90$ can still expand or contract systematically along the lesion surface, producing substantial relative volume bias—particularly in small nodules ($<6\,$mm) with high surface-to-volume ratios.
+
+Calibration assessment faces a parallel problem. Networks trained with soft Dice loss produce sharper, more overconfident voxel probabilities than networks trained with cross-entropy \cite{mehrtash2020calibration, rousseau2025posthoc}. Yet in 3D lung nodule subvolumes, the vast majority of voxels are far-background lung parenchyma where predicted probabilities near zero are trivially accurate. Averaging ECE across the full 3D crop dilutes miscalibration at the $0$--$1\,$mm lesion boundary, where volume is actually determined. A related methodological pitfall arises when audits compare raw foreground probability $P(\text{fg})$ between false-positive (FP) and false-negative (FN) voxels: because thresholding at $0.5$ enforces $P(\text{fg}) \ge 0.5$ on all FPs and $P(\text{fg}) < 0.5$ on all FNs, raw-probability comparisons produce a mathematical tautology rather than a fair test of error overconfidence.
+
+Recent work on multi-rater volume uncertainty \cite{rieramarin2025curvas}, post-hoc segmentation calibration \cite{rousseau2025posthoc}, and clinical deployment of uncertainty estimators \cite{li2025evaluation} highlights the need for ground-truth-free (GT-free) failure flags directly tied to volumetric accuracy. Here, we report a strictly out-of-fold, 5-fold patient-level cross-validation audit of 289 multi-radiologist consensus lung nodules from LIDC-IDRI \cite{armato2011lidc} trained under two controlled 3D U-Net loss arms (\texttt{dice} vs.\ \texttt{dice\_bce}). We first derive and test the exact mathematical bound linking 3D Dice to signed relative volume error. We then measure spatial ECE across physical Euclidean distance shells from the nodule surface, evaluate FP and FN error confidence on a symmetric non-tautological scale, and benchmark lightweight GT-free uncertainty metrics for catching $>15\%$ volume errors in the high-Dice regime.
+
+% ==============================================================================
+% 2. MATERIALS AND METHODS
+% ==============================================================================
+\section{Materials and Methods}
+
+\subsection{Cohort Construction and Physical DICOM Geometry}
+We used de-identified thoracic CT nodule slabs from the public Lung Image Database Consortium and Image Database Resource Initiative (LIDC-IDRI) \cite{armato2011lidc}, distributed via \texttt{tirandazdylan/lidc-nodule-slabs} (CC BY 3.0; 150 CT series; 1.0397\,GiB compressed). Radiologist XML contour sessions from The Cancer Imaging Archive (TCIA) were deduplicated by SHA-256 hash and rasterized with a fixed polygon inclusion radius (\texttt{LIDC\_POLYGON\_CONTAINS\_RADIUS = 0.0}). Pixel intensities were converted to Hounsfield Units (HU) using each series' native \texttt{RescaleSlope} and \texttt{RescaleIntercept} headers. Physical voxel geometry was preserved from DICOM \texttt{PixelSpacing} and \texttt{ImagePositionPatient[2]} z-coordinates, yielding in-plane spacing of $0.496$--$0.898\,$mm (median $0.672\,$mm) and through-plane spacing of $0.450$--$3.000\,$mm (median $1.250\,$mm).
+
+Reference masks were defined by 50\% multi-radiologist voxel consensus ($\text{votes} \ge \lceil 0.5 K \rceil$) restricted to nodules annotated by $K \ge 3$ independent readers ($K=3$: $n=100$; $K=4$: $n=189$). Nodules annotated by $K=1$ ($n=45$) or $K=2$ ($n=28$) readers were excluded. The final cohort consisted of $n = 289$ consensus nodules from $146$ unique patients scanned across four CT manufacturers: GE Medical Systems ($n=91$), Philips ($n=74$), Toshiba ($n=64$), and Siemens ($n=60$). Using physical equivalent spherical diameter $d_{\text{eq}} = (6 V_{\text{gt}} / \pi)^{1/3}$, nodules were grouped into $<6\,$mm ($n=93$), $6$--$10\,$mm ($n=115$), and $>10\,$mm ($n=81$) strata.
+
+\subsection{Cross-Validation Design and Leakage Verification}
+All 146 patients (289 nodules) were assigned to five folds via deterministic patient-level stratified cross-validation (\texttt{seed = 42}). Each fold followed a rotating $3\,\text{train} / 1\,\text{val} / 1\,\text{test}$ schedule (Table~\ref{tab:cohort}): checkpoints were selected solely on the inner validation fold, and every nodule received a strictly out-of-fold (OOF) test prediction in exactly one fold. Zero patient overlap across splits was enforced programmatically within an automated test suite (\texttt{pytest}: $25/25$ passing) and reproducibility checker ($5/5$ checks passing).
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Cohort Distribution Across Deterministic 5-Fold Patient-Level Stratified Cross-Validation Splits ($n = 289$ Consensus Nodules, 146 Patients).}
+  \label{tab:cohort}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lcccccX@{}}
+    \toprule
+    OOF Test Fold & Patients & Total Nodules & $<6\,$mm & $6$--$10\,$mm & $>10\,$mm & Split Allocation (Train / Val / Test) \\
+    \midrule
+    Fold 0 & 30 & 60 & 19 & 25 & 16 & 3 folds / 1 fold / Fold 0 \\
+    Fold 1 & 29 & 58 & 13 & 25 & 20 & 3 folds / 1 fold / Fold 1 \\
+    Fold 2 & 29 & 54 & 16 & 24 & 14 & 3 folds / 1 fold / Fold 2 \\
+    Fold 3 & 29 & 71 & 32 & 23 & 16 & 3 folds / 1 fold / Fold 3 \\
+    Fold 4 & 29 & 46 & 13 & 18 & 15 & 3 folds / 1 fold / Fold 4 \\
+    \midrule
+    Total OOF Cohort & 146 & 289 & 93 & 115 & 81 & Zero patient overlap verified \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{2pt}
+  {\footnotesize\textit{Note:} Vendors: GE Medical Systems ($n=91$), Philips ($n=74$), Toshiba ($n=64$), Siemens ($n=60$). Consensus readers: $K=3$ ($n=100$), $K=4$ ($n=189$). Native DICOM spacing: in-plane $0.496$--$0.898\,$mm (median $0.672\,$mm); through-plane $0.450$--$3.000\,$mm (median $1.250\,$mm).}
+\end{table}
+
+\subsection{Model Architecture and Controlled Loss Arms}
+Both arms used an identical 3D U-Net \cite{cicek2016unet3d}, \texttt{LightweightUNet3D} (789,553 parameters; \texttt{Dropout3d} $p = 0.15$), taking 4-channel CoordConv inputs $[\text{HU}, z, y, x]$ \cite{liu2018coordconv}. Slabs were resampled to a unified $(48, 64, 64)$ working grid at $0.75\,$mm isotropic spacing, covering 100\% of cohort lesion extents. Training-only augmentation included random 3D spatial shifts, flips, $90^\circ$ rotations, and HU jitter. Models were trained for 40 epochs per fold with AdamW \cite{loshchilov2019adamw}, cosine learning-rate decay, and deterministic fold seeds ($\text{fold\_seed} = 42 + 1000 \times \text{fold}$) on a Google Colab NVIDIA L4 GPU (22.0\,GB VRAM, CUDA 13.0; peak training VRAM 1.33\,GB).
+
+The two arms differed only in loss function: Pure Soft Dice (\texttt{dice}),
+\[
+  \mathcal{L}_{\text{Dice}} = 1 - \frac{2 \sum_i p_i y_i + \epsilon}{\sum_i p_i + \sum_i y_i + \epsilon},
+\]
+versus hybrid Dice plus binary cross-entropy (\texttt{dice\_bce}), $\mathcal{L}_{\text{Dice+BCE}} = 0.5\,\mathcal{L}_{\text{Dice}} + 0.5\,\mathcal{L}_{\text{BCE}}$. Before thresholding ($p \ge 0.5$) and evaluation, every predicted probability volume was resampled back to its exact native anisotropic DICOM grid so that physical volumes ($V = N_{\text{fg}} \cdot \Delta x \Delta y \Delta z$) and distance-shell metrics reflected true native millimeter geometry.
+
+\subsection{Exact Analytical Bound Between 3D Dice and Relative Volume Error}
+Let $V_{\text{gt}} > 0$ and $V_{\text{pred}} \ge 0$ denote ground-truth and predicted physical volumes, with signed relative volume error $e = (V_{\text{pred}} - V_{\text{gt}}) / V_{\text{gt}}$, so that $V_{\text{pred}} = (1 + e) V_{\text{gt}}$. Because intersection volume satisfies $V_{\cap} \le \min(V_{\text{pred}}, V_{\text{gt}})$, the maximum attainable 3D Dice for a given $e$ occurs under purely one-sided boundary error:
+\begin{align}
+  \text{Over-segmentation } (e \ge 0,\; V_{\cap} = V_{\text{gt}}): \quad
+  &\text{Dice}_{\max}(e) = \frac{2}{2 + e} \;\Longleftrightarrow\; e \le \frac{2(1 - \text{Dice})}{\text{Dice}}, \label{eq:dice_over} \\
+  \text{Under-segmentation } (-1 \le e < 0,\; V_{\cap} = V_{\text{pred}}): \quad
+  &\text{Dice}_{\max}(e) = \frac{2(1 + e)}{2 + e} \;\Longleftrightarrow\; e \ge -\frac{2(1 - \text{Dice})}{2 - \text{Dice}}. \label{eq:dice_under}
+\end{align}
+Evaluating Eqs.~\eqref{eq:dice_over}--\eqref{eq:dice_under} at $\text{Dice} \ge 0.90$ yields the exact envelope
+\begin{equation}
+  e \in \left[-18.18\%,\; +22.22\%\right].
+  \label{eq:dice90_bound}
+\end{equation}
+Any segmentation passing $\text{Dice} \ge 0.90$ is therefore mathematically unable to exceed $\pm 25\%$ volume error, whereas $\pm 15\%$ errors remain achievable in both directions. At $\text{Dice} \ge 0.85$, the bound widens to $[-26.09\%, +35.29\%]$, permitting both $\pm 15\%$ and $\pm 25\%$ failures.
+
+\subsection{Spatial ECE Shells, Non-Tautological Error Confidence, and Failure Predictors}
+Expected Calibration Error \cite{guo2017calibration} was computed globally across the full 3D crop and stratified across physical distance shells derived from the 3D Euclidean distance transform (EDT) of the consensus surface in native millimeters: $5\,$mm foreground ROI, $0$--$1\,$mm boundary, $1$--$2\,$mm near-boundary, $2$--$5\,$mm perilesional, and $>5\,$mm far-background.
+
+To avoid the raw-probability thresholding tautology between FP and FN voxels, we measured predicted-class error confidence on the shared interval $[0.5, 1.0]$:
+\begin{equation}
+  c_{\text{err}}(v) =
+  \begin{cases}
+    P(\text{fg} \mid v), & v \in \text{FP} \;(\hat{y}_v = 1, y_v = 0), \\
+    1 - P(\text{fg} \mid v), & v \in \text{FN} \;(\hat{y}_v = 0, y_v = 1).
+  \end{cases}
+  \label{eq:nontaut_conf}
+\end{equation}
+For each nodule, we recorded peak and component-mean $c_{\text{err}}$ across FP and FN voxels, as well as peak foreground probability on whole-lesion misses ($\text{Dice} < 0.10$).
+
+For runtime detection of $|e| > 15\%$ physical volume errors without ground truth, we evaluated seven predictors strictly per arm (zero cross-arm pooling): native foreground confidence baseline ($1 - \overline{P(\text{fg})}_{\hat{y}=1}$), GT-free predicted boundary-shell Shannon entropy ($\pm 2\,$mm EDT of the predicted mask), an oracle GT $\pm 2\,$mm boundary-shell entropy reference, Monte Carlo Dropout relative volume variance ($\text{Var}(V)/\overline{V}^2$) \cite{gal2016dropout}, test-time augmentation (TTA) relative volume variance ($\text{Var}(V)/\overline{V}^2$) \cite{wang2019tta}, absolute signed boundary-shell probability asymmetry, and predicted surface-to-volume ratio ($\text{mm}^{-1}$).
+
+\subsection{Statistical Analysis}
+Because multiple nodules can come from the same patient, all 95\% confidence intervals (CIs) were estimated via patient-level cluster bootstrapping ($B = 2{,}000$ resamples over $146$ patient clusters, \texttt{seed = 42}). Paired cross-arm differences (\texttt{dice} minus \texttt{dice\_bce}), within-nodule FP--FN gaps, and spatial-shell ECE differences were tested with two-sided paired Wilcoxon signed-rank tests. Size-stratum differences ($<6\,$mm vs.\ $>10\,$mm) were tested with two-sided Mann-Whitney U tests. Failure detection was assessed using AUROC and AUPRC.
+
+% ==============================================================================
+% 3. RESULTS
+% ==============================================================================
+\section{Results}
+
+\subsection{High-Dice Silent Volumetry Failure and Small-Nodule Error}
+Across all $n = 289$ OOF nodules, \texttt{dice} achieved slightly higher mean native 3D Dice than \texttt{dice\_bce} ($0.7595$ vs.\ $0.7457$; paired difference $+0.0138$, 95\% CI: $+0.0029$ to $+0.0259$, $p = 0.0049$), with closely matched medians ($0.7881$ vs.\ $0.7861$; Table~\ref{tab:finding1}). Both arms showed positive volumetric bias (mean signed volume error $+14.96\%$ in \texttt{dice} vs.\ $+19.22\%$ in \texttt{dice\_bce}, $p = 0.2446$) and high mean absolute volume error ($38.23\%$ vs.\ $42.20\%$, $p = 0.1351$). Across the full OOF cohort, $70.9\%$ ($205/289$) of \texttt{dice} predictions and $67.8\%$ ($196/289$) of \texttt{dice\_bce} predictions exceeded $\pm 15\%$ volume error, while $52.6\%$ and $51.2\%$ exceeded $\pm 25\%$.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Out-of-Fold 3D Segmentation Overlap, Physical Volumetry Error, and High-Dice Silent Failure Rates ($n = 289$ Nodules, 146 Patients).}
+  \label{tab:finding1}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Metric (95\% Patient-Cluster Bootstrap CI) & Pure Dice (\texttt{dice}) & Dice + BCE (\texttt{dice\_bce}) & Paired Diff (\texttt{dice} $-$ \texttt{dice\_bce}) \\
+    \midrule
+    Mean 3D Native Dice & 0.7595 (0.7420--0.7767) & 0.7457 (0.7245--0.7676) & $+0.0138$ ($+0.0029$ to $+0.0259$), $p = 0.0049$ \\
+    Median 3D Native Dice & 0.7881 (0.7724--0.8069) & 0.7861 (0.7623--0.8010) & median diff $+0.0064$, $p = 0.0049$ \\
+    Mean Signed Volume Error (\%) & $+14.96\%$ ($+7.92\%$ to $+22.39\%$) & $+19.22\%$ ($+10.32\%$ to $+29.09\%$) & $-4.26\%$ ($-9.55\%$ to $+0.91\%$), $p = 0.2446$ \\
+    Mean Absolute Volume Error (\%) & 38.23\% (32.65\%--44.58\%) & 42.20\% (34.97\%--50.58\%) & $-3.97\%$ ($-7.78\%$ to $-0.02\%$), $p = 0.1351$ \\
+    \midrule
+    Nodules Passing $\text{Dice} \ge 0.90$ & 12 / 289 (4.2\%, 2.1\%--6.6\%) & 18 / 289 (6.2\%, 3.6\%--9.0\%) & --- \\
+    Silent Failure $>15\%$ at $\text{Dice} \ge 0.90$ & 0 / 12 (0.0\%) & 2 / 18 (11.1\%, 0.0\%--27.8\%) & --- \\
+    Silent Failure $>25\%$ at $\text{Dice} \ge 0.90$ & 0 / 12 (0.0\%) & 0 / 18 (0.0\%) & --- \\
+    Nodules Passing $\text{Dice} \ge 0.85$ & 77 / 289 (26.6\%) & 66 / 289 (22.8\%) & --- \\
+    Silent Failure $>15\%$ at $\text{Dice} \ge 0.85$ & 27 / 77 (35.1\%) & 18 / 66 (27.3\%) & --- \\
+    All OOF Exceeding $\pm 15\%$ / $\pm 25\%$ & 205 (70.9\%) / 152 (52.6\%) & 196 (67.8\%) / 148 (51.2\%) & --- \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Size-Stratified Comparison ($<6\,$mm [$n=93$] vs.\ $>10\,$mm [$n=81$], Mann-Whitney U):}} \\
+    Median Abs.\ Volume Error ($<6$ vs.\ $>10\,$mm) & 48.89\% vs.\ 21.77\% ($p = 4.32 \times 10^{-5}$) & 44.17\% vs.\ 20.93\% ($p = 2.78 \times 10^{-7}$) & --- \\
+    Median Native Dice ($<6$ vs.\ $>10\,$mm) & 0.7339 vs.\ 0.8248 ($p = 3.15 \times 10^{-7}$) & 0.7210 vs.\ 0.8364 ($p = 1.25 \times 10^{-8}$) & --- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Observed predictions conformed strictly to Eq.~\eqref{eq:dice90_bound} (Figure~\ref{fig:fig1}). No nodule with $\text{Dice} \ge 0.90$ exceeded $\pm 25\%$ ($0/12$ in \texttt{dice}; $0/18$ in \texttt{dice\_bce}). Within the $\text{Dice} \ge 0.90$ subset of \texttt{dice\_bce}, however, $2/18$ nodules ($11.1\%$, 95\% CI: $0.0\%$--$27.8\%$) breached $\pm 15\%$: case \texttt{LIDC-IDRI-0961\_S645078\_N03} (Fold 0, $6$--$10\,$mm; $\text{Dice} = 0.9004$; true volume $209.2\,\text{mm}^3$ vs.\ predicted $240.8\,\text{mm}^3$, $+15.08\%$) and case \texttt{LIDC-IDRI-0546\_S417281\_N01} (Fold 1, $>10\,$mm; $\text{Dice} = 0.9003$; true volume $3898.7\,\text{mm}^3$ vs.\ predicted $3247.6\,\text{mm}^3$, $-16.70\%$, omitting $651.1\,\text{mm}^3$). At $\text{Dice} \ge 0.85$, $27/77$ ($35.1\%$) nodules in \texttt{dice} and $18/66$ ($27.3\%$) in \texttt{dice\_bce} exceeded $\pm 15\%$. Small nodules ($<6\,$mm, $n=93$) incurred more than twice the median absolute volume error of $>10\,$mm nodules ($n=81$) in both arms ($48.89\%$ vs.\ $21.77\%$, $p = 4.32 \times 10^{-5}$ in \texttt{dice}; $44.17\%$ vs.\ $20.93\%$, $p = 2.78 \times 10^{-7}$ in \texttt{dice\_bce}), alongside lower median Dice ($0.7339$ vs.\ $0.8248$, $p = 3.15 \times 10^{-7}$; $0.7210$ vs.\ $0.8364$, $p = 1.25 \times 10^{-8}$).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_dice_vs_signed_volume_error.png}
+  \caption{Signed physical volume error $(V_{\text{pred}} - V_{\text{gt}})/V_{\text{gt}} \times 100\%$ versus 3D native physical Dice across all 289 OOF test nodules (146 patients) for Pure Dice (left) and Dice+BCE (right). Dashed orange and dotted purple horizontal lines denote $\pm 15\%$ and $\pm 25\%$ thresholds; the shaded region marks $\text{Dice} \ge 0.90$. Consistent with Eq.~\eqref{eq:dice90_bound}, zero cases exceed $\pm 25\%$ at $\text{Dice} \ge 0.90$ ($0/12$ and $0/18$), while $2/18$ ($11.1\%$) nodules in Dice+BCE (orange diamonds: $+15.08\%$ and $-16.70\%$) breach $\pm 15\%$. At $\text{Dice} \ge 0.85$, $35.1\%$ ($27/77$) in Pure Dice and $27.3\%$ ($18/66$) in Dice+BCE exceed $\pm 15\%$.}
+  \label{fig:fig1}
+\end{figure}
+
+\subsection{Spatial Calibration Collapse and Symmetric Error Overconfidence}
+Whole-volume global ECE was $0.00286$ (95\% CI: $0.00237$--$0.00340$) in \texttt{dice} and $0.00300$ ($0.00253$--$0.00354$) in \texttt{dice\_bce} (Table~\ref{tab:finding2}). Distance-shell stratification showed that far-background voxels ($>5\,$mm from the lesion surface) accounted for this low value ($\text{ECE} = 0.00018$ in \texttt{dice}; $0.00024$ in \texttt{dice\_bce}). Restricting to a $5\,$mm foreground ROI increased ECE $13.1$-fold in \texttt{dice} ($0.03750$) and $12.9$-fold in \texttt{dice\_bce} ($0.03861$; paired Wilcoxon $p = 3.83 \times 10^{-49}$ in both arms). Within the $0$--$1\,$mm boundary shell, ECE reached $0.21200$ ($0.19846$--$0.22612$; $\sim 74\times$ global) in \texttt{dice} and $0.21042$ ($0.19747$--$0.22375$; $\sim 70\times$ global) in \texttt{dice\_bce} ($p = 3.83 \times 10^{-49}$ vs.\ $5\,$mm ROI; Figure~\ref{fig:fig2}B). Stratified reliability curves (Figure~\ref{fig:fig3}) confirmed that $0$--$1\,$mm miscalibration was highest in $>10\,$mm nodules (pooled $\text{ECE} = 0.233$ in \texttt{dice}; $0.220$ in \texttt{dice\_bce}) and remained elevated in $<6\,$mm ($0.148$ in both arms) and $6$--$10\,$mm ($0.128$ and $0.131$) nodules.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Spatial Distance-Stratified Expected Calibration Error (ECE) and Non-Tautological Predicted-Class Error Confidence ($n = 289$ OOF Nodules).}
+  \label{tab:finding2}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Metric (95\% Patient-Cluster Bootstrap CI) & Pure Dice (\texttt{dice}) & Dice + BCE (\texttt{dice\_bce}) & Paired Diff (\texttt{dice} $-$ \texttt{dice\_bce}) \\
+    \midrule
+    Global ECE (entire 3D crop) & 0.00286 (0.00237--0.00340) & 0.00300 (0.00253--0.00354) & $-0.00014$, $p = 0.1721$ \\
+    $5\,$mm Foreground-ROI ECE & 0.03750 (0.03251--0.04319) & 0.03861 (0.03336--0.04441) & $-0.00110$, $p = 0.5086$ \\
+    $0$--$1\,$mm Boundary ECE & 0.21200 (0.19846--0.22612) & 0.21042 (0.19747--0.22375) & $+0.00158$, $p = 0.5206$ \\
+    $1$--$2\,$mm Near-Boundary ECE & 0.06554 (0.05585--0.07568) & 0.07036 (0.06044--0.08023) & --- \\
+    $2$--$5\,$mm Perilesional ECE & 0.01131 (0.00803--0.01554) & 0.01302 (0.00947--0.01744) & --- \\
+    $>5\,$mm Far-Background ECE & 0.00018 (0.00011--0.00025) & 0.00024 (0.00017--0.00033) & --- \\
+    Boundary / Global ECE Ratio & $74.1\times$ ($p = 3.83 \times 10^{-49}$) & $70.1\times$ ($p = 3.83 \times 10^{-49}$) & --- \\
+    \midrule
+    FP Peak Error Conf $P(\text{fg})$: Mean (Median) & 0.9645 (1.0000) & 0.9563 (0.9971) & $+0.0068$, $p = 5.57 \times 10^{-5}$ \\
+    FN Peak Error Conf $1-P(\text{fg})$: Mean (Median) & 0.9463 (0.9998) & 0.9474 (0.9993) & $+0.0024$, $p = 5.90 \times 10^{-4}$ \\
+    Within-Nodule FP$-$FN Peak Gap & $+0.0189$ ($n=268$, $p = 0.0311$) & $+0.0078$ ($n=267$, $p = 0.7644$) & $+0.0049$, $p = 0.0585$ \\
+    Within-Nodule FP$-$FN Mean Gap & $-0.0237$ ($n=268$, $p = 2.03 \times 10^{-4}$) & $-0.0201$ ($n=267$, $p = 8.08 \times 10^{-4}$) & $-0.0077$, $p = 0.5039$ \\
+    $\pm 2\,$mm Boundary-Shell Entropy (Median, nats) & 0.1496 & 0.1645 & $-0.0156$, $p = 7.72 \times 10^{-26}$ \\
+    Whole-Lesion Missed ($\text{Dice} < 0.10$) & 0 / 289 (NA) & 2 / 289 (peak FG: 0.1482, 0.5698) & --- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Evaluated on the symmetric $[0.5, 1.0]$ predicted-class scale (Eq.~\eqref{eq:nontaut_conf}), both FP and FN voxels showed peak confidences concentrated near $1.0$ (Figure~\ref{fig:fig2}A). Median peak FP vs.\ FN confidence was $1.0000$ vs.\ $0.9998$ (means $0.9645$ vs.\ $0.9463$) in \texttt{dice}, and $0.9971$ vs.\ $0.9993$ (means $0.9563$ vs.\ $0.9474$) in \texttt{dice\_bce}. Within-nodule paired FP$-$FN peak differences were small in \texttt{dice} ($+0.0189$, $n=268$, $p = 0.0311$) and non-significant in \texttt{dice\_bce} ($+0.0078$, $n=267$, $p = 0.7644$). Across all error voxels in a nodule, component-mean error confidence was slightly higher on FNs than FPs in both arms ($-0.0237$, $p = 2.03 \times 10^{-4}$ in \texttt{dice}; $-0.0201$, $p = 8.08 \times 10^{-4}$ in \texttt{dice\_bce}). Compared with \texttt{dice\_bce}, \texttt{dice} reduced median $\pm 2\,$mm boundary-shell entropy ($0.1496$ vs.\ $0.1645$\,nats; paired difference $-0.0156$, 95\% CI: $-0.0184$ to $-0.0126$, $p = 7.72 \times 10^{-26}$) and shifted both peak FP ($p = 5.57 \times 10^{-5}$) and peak FN ($p = 5.90 \times 10^{-4}$) confidences closer to $1.0$. Whole-lesion misses ($\text{Dice} < 0.10$) occurred in $0/289$ cases in \texttt{dice} and $2/289$ cases in \texttt{dice\_bce} (mean peak foreground probability $0.3590$: $0.1482$ and $0.5698$).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_fp_fn_confidence_and_ece_gap.png}
+  \caption{\textbf{(A)} Per-nodule peak predicted-class error confidence on $[0.5, 1.0]$ ($P(\text{fg})$ on FP voxels vs.\ $1-P(\text{fg})$ on FN voxels; dashed line at $0.50$). Both error types concentrate near $1.0$ (medians $0.9971$--$1.0000$), with a small within-nodule peak difference in Pure Dice ($p = 0.0311$) and none in Dice+BCE ($p = 0.7644$). \textbf{(B)} Spatial ECE escalation from Global ($0.00286$ / $0.00300$) to $5\,$mm foreground ROI ($0.03750$ / $0.03861$, $\sim 13\times$, $p = 3.83 \times 10^{-49}$) and $0$--$1\,$mm boundary shell ($0.21200$ / $0.21042$, $>70\times$, $p = 3.83 \times 10^{-49}$).}
+  \label{fig:fig2}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_boundary_stratified_calibration.png}
+  \caption{Boundary-distance-stratified reliability curves computed via physical 3D EDT across $<6\,$mm ($n=93$), $6$--$10\,$mm ($n=115$), and $>10\,$mm ($n=81$) nodules for Pure Dice (top) and Dice+BCE (bottom). Far-background voxels ($>5\,$mm) sit near $(0, 0)$ with $\text{ECE} = 0.000$, whereas the $0$--$1\,$mm boundary shell departs sharply from the identity diagonal, reaching pooled $\text{ECE} = 0.233$ (\texttt{dice}) and $0.220$ (\texttt{dice\_bce}) in $>10\,$mm nodules.}
+  \label{fig:fig3}
+\end{figure}
+
+\subsection{Per-Arm Detection of Silent Volume Errors}
+Table~\ref{tab:finding3} and Figure~\ref{fig:fig4} summarize per-arm discrimination for detecting $|e| > 15\%$ physical volume errors. In the high-Dice regime, native foreground confidence performed near or below chance: $\text{AUROC} = 0.3874$ (AUPRC $0.2979$) in \texttt{dice} at $\text{Dice} \ge 0.85$, $0.4062$ (AUPRC $0.1806$) in \texttt{dice\_bce} at $\text{Dice} \ge 0.90$, and $0.5648$ (AUPRC $0.3200$) in \texttt{dice\_bce} at $\text{Dice} \ge 0.85$.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Per-Arm Failure Detection Performance (AUROC [95\% Patient-Cluster CI] / AUPRC) for Catching $|e| > 15\%$ Physical Volume Error.}
+  \label{tab:finding3}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Predictor & Strict $\text{Dice} \ge 0.90$ & High-Dice $\text{Dice} \ge 0.85$ & All OOF Test ($n = 288$--$289$) \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{A. Pure Soft Dice Arm (\texttt{dice})}} \\
+    \multicolumn{4}{@{}l}{\footnotesize\textit{Subsets: $\text{Dice} \ge 0.90$ had $0/12$ failures (single class, NA); $\text{Dice} \ge 0.85$: $n=77$, pos $=27$; All OOF: $n=289$, pos $=205$.}} \\
+    Native FG Confidence ($1 - \text{conf}$, baseline) & NA & 0.3874 (0.2467--0.5439) / 0.2979 & 0.5592 (0.4850--0.6377) / 0.7434 \\
+    GT Boundary-Shell Entropy ($\pm 2\,$mm, oracle) & NA & 0.6422 (0.4817--0.7991) / 0.5607 & 0.5333 (0.4621--0.6026) / 0.7801 \\
+    Pred Boundary-Shell Entropy ($\pm 2\,$mm, GT-free) & NA & 0.6267 (0.4629--0.7816) / 0.5336 & 0.5692 (0.4986--0.6449) / 0.7816 \\
+    MC-Dropout Volume Rel.\ Var ($\text{Var}/\text{Mean}^2$) & NA & 0.6185 (0.4774--0.7470) / 0.4262 & 0.6256 (0.5592--0.6918) / 0.8007 \\
+    TTA Volume Rel.\ Var ($\text{Var}/\text{Mean}^2$) & NA & 0.4200 (0.2815--0.5714) / 0.3220 & 0.6111 (0.5412--0.6809) / 0.7861 \\
+    $|\text{Signed Boundary-Shell Prob Asymmetry}|$ & NA & 0.4156 (0.2735--0.5774) / 0.3088 & 0.5366 (0.4657--0.6105) / 0.7315 \\
+    Surface-to-Volume Ratio ($\text{mm}^{-1}$, pred) & NA & 0.3785 (0.2314--0.5313) / 0.2851 & 0.5192 (0.4379--0.6036) / 0.7315 \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{B. Hybrid Dice + BCE Arm (\texttt{dice\_bce})}} \\
+    \multicolumn{4}{@{}l}{\footnotesize\textit{Subsets: $\text{Dice} \ge 0.90$: $n=18$, pos $=2$; $\text{Dice} \ge 0.85$: $n=66$, pos $=18$; All OOF: $n=288$--$289$, pos $=195$--$196$.}} \\
+    Native FG Confidence ($1 - \text{conf}$, baseline) & 0.4062 (0.0000--0.9412) / 0.1806 & 0.5648 (0.4286--0.7037) / 0.3200 & 0.6697 (0.6032--0.7336) / 0.7881 \\
+    TTA Volume Rel.\ Var ($\text{Var}/\text{Mean}^2$) & 0.7188 (0.2500--1.0000) / 0.5909 & 0.6678 (0.5238--0.8043) / 0.4050 & 0.5868 (0.5192--0.6579) / 0.7378 \\
+    Pred Boundary-Shell Entropy ($\pm 2\,$mm, GT-free) & 0.4375 (0.0000--0.9390) / 0.1838 & 0.6146 (0.4600--0.7561) / 0.3942 & 0.5552 (0.4828--0.6274) / 0.7427 \\
+    GT Boundary-Shell Entropy ($\pm 2\,$mm, oracle) & 0.3750 (0.0000--0.8235) / 0.1422 & 0.6123 (0.4565--0.7473) / 0.3742 & 0.5200 (0.4469--0.5913) / 0.7047 \\
+    MC-Dropout Volume Rel.\ Var ($\text{Var}/\text{Mean}^2$) & 0.6250 (0.1765--1.0000) / 0.3269 & 0.5602 (0.3989--0.7048) / 0.3848 & 0.6396 (0.5801--0.6963) / 0.7899 \\
+    $|\text{Signed Boundary-Shell Prob Asymmetry}|$ & 0.5000 (0.0000--1.0000) / 0.5556 & 0.4954 (0.3504--0.6404) / 0.2914 & 0.6174 (0.5501--0.6845) / 0.7606 \\
+    Surface-to-Volume Ratio ($\text{mm}^{-1}$, pred) & 0.4688 (0.0000--1.0000) / 0.3056 & 0.4722 (0.3246--0.6386) / 0.2917 & 0.5958 (0.5225--0.6694) / 0.7624 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+By contrast, GT-free boundary-entropy and perturbation-variance predictors consistently improved high-Dice failure detection. Under \texttt{dice} ($\text{Dice} \ge 0.85$, $n=77$, 27 positives), GT-free predicted boundary-shell entropy achieved $\text{AUROC} = 0.6267$ (AUPRC $0.5336$, close to the oracle GT boundary-shell entropy at $0.6422$ / $0.5607$), followed by MC-Dropout relative volume variance at $0.6185$ (AUPRC $0.4262$). Across all 289 \texttt{dice} nodules, MC-Dropout ($0.6256$ / $0.8007$) and TTA ($0.6111$ / $0.7861$) relative volume variance ranked highest. Under \texttt{dice\_bce}, TTA relative volume variance led both strict $\text{Dice} \ge 0.90$ ($\text{AUROC} = 0.7188$, AUPRC $0.5909$; MC-Dropout $0.6250$) and $\text{Dice} \ge 0.85$ ($\text{AUROC} = 0.6678$, AUPRC $0.4050$; GT-free predicted boundary-shell entropy $0.6146$ / $0.3942$).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_failure_detector_roc.png}
+  \caption{Per-arm ROC curves for detecting $|e| > 15\%$ physical volume errors. \textbf{(Left)} Pure Dice high-Dice band ($\text{Dice} \ge 0.85$, $n=77$, 27 positives; $\text{Dice} \ge 0.90$ had 0 positives). Native foreground confidence falls below chance ($\text{AUC} = 0.39$, $\text{AP} = 0.30$), whereas GT-free predicted boundary-shell entropy ($\text{AUC} = 0.63$, $\text{AP} = 0.53$) and MC-Dropout relative volume variance ($\text{AUC} = 0.62$, $\text{AP} = 0.43$) improve separation. \textbf{(Right)} Dice+BCE strict $\text{Dice} \ge 0.90$ subset ($n=18$, 2 positives), where TTA ($\text{AUC} = 0.72$, $\text{AP} = 0.59$) and MC-Dropout ($\text{AUC} = 0.62$, $\text{AP} = 0.33$) relative volume variance outperform native foreground confidence ($\text{AUC} = 0.41$, $\text{AP} = 0.18$).}
+  \label{fig:fig4}
+\end{figure}
+
+% ==============================================================================
+% 4. DISCUSSION
+% ==============================================================================
+\clearpage
+\section{Discussion}
+
+These findings show why high 3D Dice scores and low whole-volume ECE are inadequate quality gates for clinical lung nodule volumetry. From Eqs.~\eqref{eq:dice_over}--\eqref{eq:dice90_bound}, even a segmentation meeting $\text{Dice} \ge 0.90$ can still deviate in physical volume by $-18.18\%$ to $+22.22\%$. In our 5-fold OOF LIDC-IDRI cohort, $11.1\%$ ($2/18$) of \texttt{dice\_bce} masks passing $\text{Dice} \ge 0.90$ and $27.3\%$--$35.1\%$ of masks passing $\text{Dice} \ge 0.85$ across both arms breached the $\pm 15\%$ repeatability bound. One such case (\texttt{LIDC-IDRI-0546\_S417281\_N01}) underestimated true volume by $651.1\,\text{mm}^3$ ($-16.70\%$) at $\text{Dice} = 0.9003$. In longitudinal Fleischner \cite{macmahon2017fleischner} or NELSON \cite{dekoning2020nelson} follow-up, opposite-sign errors on baseline and follow-up scans can compound into large volume doubling time distortions, with $<6\,$mm nodules carrying the highest risk (median absolute volume error $44.17\%$--$48.89\%$).
+
+The spatial calibration audit exposes a second blind spot. Global ECE was $0.00286$--$0.00300$ only because far-background lung voxels ($>5\,$mm from the lesion, $\text{ECE} \le 0.00024$) dominate the 3D volume. Within $0$--$1\,$mm of the nodule surface, ECE rose more than 70-fold to $0.21042$--$0.21200$. Reporting whole-volume ECE on 3D lesion crops therefore gives a misleading picture of boundary reliability, supporting calls for spatially targeted, task-aligned validation \cite{maierhein2024metrics, rieramarin2025curvas, rousseau2025posthoc}.
+
+Removing the raw-probability thresholding tautology also clarifies how segmentation errors behave probabilistically. When FP and FN voxels are compared on the symmetric $[0.5, 1.0]$ predicted-class error confidence scale, both error directions peak near $0.997$--$1.000$, and component-mean confidence is slightly higher on FNs than FPs ($p < 0.001$ in both arms). Pure Soft Dice sharpened boundary probabilities further than Dice+BCE, lowering $\pm 2\,$mm boundary-shell entropy ($p = 7.72 \times 10^{-26}$), in line with Mehrtash et al.\ \cite{mehrtash2020calibration}.
+
+From a clinical deployment standpoint, heterogeneous multi-vendor CT environments—such as public and regional hospitals across Malaysia and Southeast Asia operating mixed GE, Philips, Toshiba/Canon, and Siemens scanners with variable slice thicknesses ($0.45$--$3.00\,$mm) and modest local GPU resources—benefit from lightweight runtime QA checks. Our 789,553-parameter 3D CoordConv U-Net trained within $1.33\,$GB VRAM, and its GT-free failure flags require no reference contour at inference. Because native foreground confidence fails in the high-Dice regime ($\text{AUROC} = 0.39$--$0.56$), PACS-integrated volumetry tools should instead monitor predicted $\pm 2\,$mm boundary-shell entropy or TTA/MC-Dropout relative volume variance ($\text{AUROC} = 0.62$--$0.72$) to trigger manual contour review, especially for sub-6\,mm nodules.
+
+\subsection{Limitations}
+This study has four main limitations. First, all data came from a single retrospective public cohort (LIDC-IDRI; 150 CT series, 289 consensus nodules) without external prospective multi-center validation or same-day scan-rescan pairs. Second, the strict $\text{Dice} \ge 0.90$ subset was small ($n=12$ in \texttt{dice}; $n=18$ with 2 positives in \texttt{dice\_bce}), leading to wide bootstrap CIs for $\text{Dice} \ge 0.90$ AUROC; primary failure-detection comparisons therefore rely on the larger $\text{Dice} \ge 0.85$ ($n=66$--$77$) and full OOF ($n=289$) sets. Third, we intentionally used a compact 3D U-Net to isolate loss-function and calibration effects under controlled compute; higher-capacity architectures may raise baseline Dice, though the analytical Dice-volume bound (Eq.~\eqref{eq:dice90_bound}) and far-background ECE dilution apply to any binary segmentation model. Fourth, we evaluated hard-thresholded ($p = 0.5$) binary volumetry against 50\% consensus masks rather than soft probabilistic volume integration or post-hoc boundary recalibration \cite{rousseau2025posthoc, rieramarin2025curvas}, which remain topics for future work.
+
+% ==============================================================================
+% 5. CONCLUSION
+% ==============================================================================
+\section{Conclusion}
+
+Across 289 strictly out-of-fold LIDC-IDRI consensus lung nodules, high 3D Dice and low global ECE masked clinically relevant volumetric errors and severe boundary miscalibration. Analytically and empirically, $\text{Dice} \ge 0.90$ still permits $\pm 15\%$ volume failures ($11.1\%$ in Dice+BCE), $\text{Dice} \ge 0.85$ yields $27.3\%$--$35.1\%$ failure rates, and global ECE hides a $>70$-fold calibration collapse within $0$--$1\,$mm of the nodule surface where both FP and FN errors peak near $99.9\%$ confidence. Substituting GT-free predicted boundary-shell entropy and TTA or MC-Dropout relative volume variance for naive foreground confidence offers a practical, reproducible safeguard for automated CT lung nodule volumetry.
+
+% ==============================================================================
+% CODE & DATA AVAILABILITY
+% ==============================================================================
+\section*{Code and Data Availability}
+All source code, configurations, unit tests ($25/25$ passing), reproducibility checks ($5/5$ passing), and SHA-256 artifact manifests are publicly available at:\par\noindent\url{https://github.com/zikreisha-ctrl/silent-volumetry-lung-nodule-audit}\par\noindent CT nodule slabs derive from the public LIDC-IDRI dataset (\texttt{tirandazdylan/lidc-nodule-slabs}, CC BY 3.0).
+
+% ==============================================================================
+% VERIFIED REFERENCES
+% ==============================================================================
+\begin{thebibliography}{99}
+\footnotesize
+\setlength{\itemsep}{2pt}
+\sloppy
+
+\bibitem{dekoning2020nelson}
+de Koning HJ, van der Aalst CM, de Jong PA, et al. Reduced Lung-Cancer Mortality with Volume CT Screening in a Randomized Trial. \textit{N Engl J Med}. 2020;382(6):503--513. \href{https://doi.org/10.1056/NEJMoa1911793}{doi:10.1056/NEJMoa1911793}.
+
+\bibitem{macmahon2017fleischner}
+MacMahon H, Naidich DP, Goo JM, et al. Guidelines for Management of Incidental Pulmonary Nodules Detected on CT Images: From the Fleischner Society 2017. \textit{Radiology}. 2017;284(1):228--243. \href{https://doi.org/10.1148/radiol.2017161659}{doi:10.1148/radiol.2017161659}.
+
+\bibitem{qiba2023profile}
+QIBA Small Lung Nodule Biomarker Committee. \textit{Small Lung Nodule Volume Assessment and Monitoring in Low Dose CT Screening, Stage 3: Clinically Feasible Profile}. Quantitative Imaging Biomarkers Alliance (RSNA); December 19, 2023. \href{https://doi.org/10.1148/QIBA/20231219}{doi:10.1148/QIBA/20231219}.
+
+\bibitem{armato2011lidc}
+Armato SG III, McLennan G, Bidaut L, et al. The Lung Image Database Consortium (LIDC) and Image Database Resource Initiative (IDRI): a completed reference database of lung nodules on CT scans. \textit{Med Phys}. 2011;38(2):915--931. \href{https://doi.org/10.1118/1.3528204}{doi:10.1118/1.3528204}.
+
+\bibitem{maierhein2024metrics}
+Maier-Hein L, Reinke A, Godau P, et al. Metrics reloaded: recommendations for image analysis validation. \textit{Nat Methods}. 2024;21(2):195--212. \href{https://doi.org/10.1038/s41592-023-02151-z}{doi:10.1038/s41592-023-02151-z}.
+
+\bibitem{guo2017calibration}
+Guo C, Pleiss G, Sun Y, Weinberger KQ. On Calibration of Modern Neural Networks. In: \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, PMLR. 2017;70:1321--1330. Available from: \url{https://proceedings.mlr.press/v70/guo17a.html}.
+
+\bibitem{mehrtash2020calibration}
+Mehrtash A, Wells WM III, Tempany CM, Abolmaesumi P, Kapur T. Confidence Calibration and Predictive Uncertainty Estimation for Deep Medical Image Segmentation. \textit{IEEE Trans Med Imaging}. 2020;39(12):3868--3878. \href{https://doi.org/10.1109/TMI.2020.3006437}{doi:10.1109/TMI.2020.3006437}.
+
+\bibitem{cicek2016unet3d}
+\c{C}i\c{c}ek \"O, Abdulkadir A, Lienkamp SS, Brox T, Ronneberger O. 3D U-Net: Learning Dense Volumetric Segmentation from Sparse Annotation. In: \textit{Medical Image Computing and Computer-Assisted Intervention (MICCAI 2016)}. Springer; 2016. \href{https://doi.org/10.1007/978-3-319-46723-8_49}{doi:10.1007/978-3-319-46723-8\_49}.
+
+\bibitem{liu2018coordconv}
+Liu R, Lehman J, Molino P, et al. An Intriguing Failing of Convolutional Neural Networks and the CoordConv Solution. In: \textit{Advances in Neural Information Processing Systems (NeurIPS)}. 2018;31. Available from: \href{https://proceedings.neurips.cc/paper/2018/hash/60106888f8977b71e1f15db7bc9a88d1-Abstract.html}{NeurIPS 2018 Proceedings}.
+
+\bibitem{loshchilov2019adamw}
+Loshchilov I, Hutter F. Decoupled Weight Decay Regularization. In: \textit{International Conference on Learning Representations (ICLR)}. 2019. \href{https://doi.org/10.48550/arXiv.1711.05101}{doi:10.48550/arXiv.1711.05101}.
+
+\bibitem{gal2016dropout}
+Gal Y, Ghahramani Z. Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep Learning. In: \textit{Proceedings of the 33rd International Conference on Machine Learning (ICML)}, PMLR. 2016;48:1050--1059. Available from: \url{https://proceedings.mlr.press/v48/gal16.html}.
+
+\bibitem{wang2019tta}
+Wang G, Li W, Aertsen M, Deprest J, Ourselin S, Vercauteren T. Aleatoric uncertainty estimation with test-time augmentation for medical image segmentation with convolutional neural networks. \textit{Neurocomputing}. 2019;338:34--45. \href{https://doi.org/10.1016/j.neucom.2019.01.103}{doi:10.1016/j.neucom.2019.01.103}.
+
+\bibitem{jungo2019assessing}
+Jungo A, Reyes M. Assessing Reliability and Challenges of Uncertainty Estimations for Medical Image Segmentation. In: \textit{Medical Image Computing and Computer Assisted Intervention (MICCAI 2019)}, LNCS vol.\ 11765. Springer; 2019:48--56. \href{https://doi.org/10.48550/arXiv.1907.03338}{doi:10.48550/arXiv.1907.03338}.
+
+\bibitem{rousseau2025posthoc}
+Rousseau AJ, Becker T, Appeltans S, Blaschko M, Valkenborg D. Post hoc calibration of medical segmentation models. \textit{Discover Applied Sciences}. 2025;7(3):180. \href{https://doi.org/10.1007/s42452-025-06587-0}{doi:10.1007/s42452-025-06587-0}.
+
+\bibitem{rieramarin2025curvas}
+Riera-Mar\'in M, Sikha OK, Rodr\'iguez-Comas J, et al. Calibration and Uncertainty for multiRater Volume Assessment in multiorgan Segmentation (CURVAS) challenge results. \textit{Comput Biol Med}. 2025;197(Pt B):111024. \href{https://doi.org/10.1016/j.compbiomed.2025.111024}{doi:10.1016/j.compbiomed.2025.111024}.
+
+\bibitem{li2025evaluation}
+Li S, Yuan M, Dai X, Zhang C. Evaluation of uncertainty estimation methods in medical image segmentation: Exploring the usage of uncertainty in clinical deployment. \textit{Comput Med Imaging Graph}. 2025;124:102574. \href{https://doi.org/10.1016/j.compmedimag.2025.102574}{doi:10.1016/j.compmedimag.2025.102574}.
+
+\end{thebibliography}
+
+\end{document}

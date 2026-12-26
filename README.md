@@ -1,6 +1,6 @@
 # Silent Volumetry Failure and Asymmetric Confidence Inversion in High-Dice Lung Nodule Segmentation
-**Preprint:** [Read the full manuscript (PDF)](paper/manuscript.pdf) | [LaTeX source](paper/manuscript.tex)
 
+**Preprint:** [Read the full manuscript (PDF)](paper/manuscript.pdf) | [LaTeX source](paper/manuscript.tex)
 
 A complete, reproducible, solo medical-imaging ML research benchmark built on public LIDC-IDRI 3D lung nodule CT scans with multi-radiologist 50% consensus masks, real native DICOM physical voxel spacing, and strictly out-of-fold **5-fold patient-level cross-validation**.
 
@@ -39,6 +39,9 @@ src/
     seeding.py               # Deterministic Python/NumPy/PyTorch/CUDA seeding & environment logging
 notebooks/
   colab_t4_runner.ipynb      # Resumable 5-fold x 2-arm Google Colab T4 notebook with Google Drive persistence
+paper/
+  manuscript.pdf             # Compiled preprint manuscript PDF
+  manuscript.tex             # LaTeX manuscript source (references figures/ via \graphicspath)
 results/                     # Cohort manifest, 5-fold CV splits, and verified 5-fold OOF audit CSVs & manifest.json (trained on Google Colab NVIDIA L4 GPU)
 figures/                     # Four 300-DPI publication-grade PNG figures generated strictly from OOF results CSVs
 tests/                       # Geometry, zero-fold-leakage, resampling, non-tautological audit metrics, and stats pytest suite
