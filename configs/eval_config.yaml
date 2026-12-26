@@ -1,6 +1,7 @@
 audit:
   prob_threshold: 0.5
   dice_high_threshold: 0.90
+  missed_lesion_dice_threshold: 0.10
   silent_fail_pct_15: 15.0
   silent_fail_pct_25: 25.0
   ece_n_bins: 15
@@ -25,5 +26,5 @@ statistics:
   bootstrap_resamples: 2000
   bootstrap_seed: 42
   alpha: 0.05
-  primary_eval_splits: ["val", "test"]
+  primary_eval_splits: ["test"]
   strict_test_split: ["test"]

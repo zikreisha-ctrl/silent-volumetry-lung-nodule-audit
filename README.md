@@ -1,51 +1,51 @@
 # Silent Volumetry Failure and Asymmetric Confidence Inversion in High-Dice Lung Nodule Segmentation
 
-A complete, reproducible, solo medical-imaging ML research benchmark built on public LIDC-IDRI 3D lung nodule CT scans with multi-radiologist 50% consensus masks and real native DICOM physical voxel spacing.
+A complete, reproducible, solo medical-imaging ML research benchmark built on public LIDC-IDRI 3D lung nodule CT scans with multi-radiologist 50% consensus masks, real native DICOM physical voxel spacing, and strictly out-of-fold **5-fold patient-level cross-validation**.
 
 ## Scientific Questions
 1. **High-Dice Silent Volumetry Failure:** Among 3D lung nodule segmentations achieving Dice `>= 0.90`, what fraction still exceed clinical volumetry repeatability benchmarks (`±15%` and `±25%` physical volume error) due to same-sign systematic boundary bias?
-2. **Asymmetric Boundary Confidence Inversion:** Under pure Dice training vs. Dice+BCE calibration control, is connected-component peak predicted probability inside false-positive (FP) blobs systematically higher than inside missed true-lesion false-negative (FN) regions, and does background-voxel dominance mask this behind low global ECE while 5 mm foreground-ROI and boundary-distance-stratified calibration collapse?
-3. **Bridge — Failure Detection:** Does native mean foreground confidence fail to detect `Dice >= 0.90` silent volumetry errors, and can lightweight boundary-aware or variance predictors (boundary-shell entropy, surface-to-volume ratio, signed boundary-shell probability asymmetry, TTA volume variance, and MC-Dropout volume variance) flag them reliably?
+2. **Asymmetric Predicted-Class Error Confidence & Boundary Calibration Collapse:** Under pure Dice training vs. Dice+BCE calibration control, how does **predicted-class error confidence** compare on the exact same `[0.5, 1.0]` scale between false-positive regions (`fp_pred_conf_peak` / `fp_pred_conf_mean`, computed on `P(fg)` inside `pred & ~gt`) and false-negative regions (`fn_pred_conf_peak` / `fn_pred_conf_mean`, computed on `1 - P(fg)` inside `gt & ~pred`)? For whole-lesion misses (`dice < 0.10`), what is the untruncated peak foreground probability (`missed_lesion_peak_fg_prob = max(prob[gt])`)? And how severely does background-voxel dominance mask calibration collapse behind low global ECE while 5 mm foreground-ROI and `0–1 mm` boundary ECE degrade?
+3. **Bridge — Failure Detection:** Evaluated strictly per loss arm on out-of-fold `test` predictions (`n = 289` nodules across `146` patients, zero cross-arm pooling), does native mean foreground confidence fail to detect high-Dice silent volumetry errors, and can lightweight boundary-aware or variance predictors (boundary-shell entropy, surface-to-volume ratio, signed boundary-shell probability asymmetry, `tta_volume_rel_var`, and `mc_dropout_volume_rel_var` — scale-normalized squared CV `Var / Mean²`) flag them reliably?
 
 ---
 
 ## Repository Structure
 ```text
 configs/
-  cohort_config.yaml         # Dataset source, hard caps, consensus rules, patient-level splits
-  train_config.yaml          # 3D U-Net / 2.5D fallback, patch FOV, augmentations, Dice vs Dice+BCE
-  eval_config.yaml           # Audit thresholds, 5mm FG ROI, boundary shells, bootstrap config
+  cohort_config.yaml         # Dataset source, hard caps, consensus rules, 5-fold patient-level CV
+  train_config.yaml          # 3D U-Net / 2.5D fallback, unified (48,64,64) @ 0.75 mm grid, Dice vs Dice+BCE
+  eval_config.yaml           # Audit thresholds, 5mm FG ROI, boundary shells, strict OOF test & bootstrap config
   figure_config.yaml         # 300-DPI publication figure styles and filenames
 src/
   data/
     lidc_acquire.py          # Lightweight HF Parquet downloader, DICOM HU/spacing decoder, LIDC XML consensus
-    splits.py                # Patient-level stratified train/val/test split generator & anti-leakage guard
-    dataset.py               # Exact physical-space resampling + CoordConv NodulePatchDataset
+    splits.py                # 5-fold rotating (3 train / 1 val / 1 test) patient-level CV & verify_zero_fold_leakage
+    dataset.py               # Exact physical-space resampling (48,64,64 @ 0.75 mm) + train-only 3D aug + CoordConv
   models/
     unet3d.py                # Primary Lightweight 3D U-Net with InstanceNorm3d + Dropout3d
     unet25d.py               # Documented 2.5D U-Net fallback for constrained VRAM
     losses.py                # Controlled SoftDiceLoss vs DiceBCELoss
-    train.py                 # Reproducible CLI (--smoke-test, --arm, --arch, --resume) + TTA/MC-Dropout
+    train.py                 # Resumable 5-fold CV CLI (--fold, --smoke-test, --arm, --arch, --resume) + TTA/MC-Dropout
   metrics/
     geometry.py              # Physical volume (mm^3), equiv. diameter (mm), anisotropic 3D signed EDT, SVR
-    audit_metrics.py         # Volumetry, global/FG/boundary ECE, FP/FN connected-component stats, predictors
+    audit_metrics.py         # Volumetry, global/FG/boundary ECE, non-tautological FP/FN error confidence, rel-var predictors
   eval/
-    audit_engine.py          # Master audit CSV exporter (master_audit_dice.csv, master_audit_dice_bce.csv)
-    stats_and_figures.py     # Patient-cluster bootstrap, Wilcoxon/Mann-Whitney, AUROC/AUPRC, 4x 300-DPI figs
+    audit_engine.py          # Out-of-fold master audit exporter (master_audit_dice.csv, master_audit_dice_bce.csv)
+    stats_and_figures.py     # Per-arm patient-cluster bootstrap, paired Wilcoxon/bootstrap cross-arm tests, 4x 300-DPI figs
     verify_reproducibility.py# End-to-end integrity assertions & SHA-256 results/manifest.json builder
   utils/
     seeding.py               # Deterministic Python/NumPy/PyTorch/CUDA seeding & environment logging
 notebooks/
-  colab_t4_runner.ipynb      # Resumable Google Colab T4 notebook with Google Drive checkpoint persistence
-results/                     # Master audit CSVs, statistical tables, acquisition plan, manifest.json
-figures/                     # Four 300-DPI publication-grade PNG figures generated strictly from results CSVs
-tests/                       # Geometry, zero-leakage, resampling, audit metrics, and statistical pytest suite
-RESULTS_SUMMARY.md           # Empirical findings traced directly to results/*.csv
+  colab_t4_runner.ipynb      # Resumable 5-fold x 2-arm Google Colab T4 notebook with Google Drive persistence
+results/                     # Cohort manifest, 5-fold CV splits, and (after Colab T4 run) OOF audit CSVs & manifest.json
+figures/                     # Four 300-DPI publication-grade PNG figures generated strictly from OOF results CSVs
+tests/                       # Geometry, zero-fold-leakage, resampling, non-tautological audit metrics, and stats pytest suite
+RESULTS_SUMMARY.md           # Empirical cohort & patched OOF results summary (traced exclusively to results/*.csv)
 ```
 
 ---
 
-## Quick Start (Local CPU)
+## Quick Start (Local CPU Verification)
 
 ### 1. Environment Setup
 ```bash
@@ -54,9 +54,9 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
-*(On CPU-only laptops, install PyTorch CPU wheels via `pip install torch --index-url https://download.pytorch.org/whl/cpu`.)*
+*(On CPU-only machines, install PyTorch CPU wheels via `pip install torch --index-url https://download.pytorch.org/whl/cpu`.)*
 
-### 2. Phase 1 — Acquire Lightweight LIDC-IDRI Cohort & Generate Patient-Level Splits
+### 2. Phase 1 — Acquire Lightweight LIDC-IDRI Cohort & Generate 5-Fold Patient-Level CV Splits
 Obeys strict hard download caps (`1.04 GiB` compressed `<= 15 GB`; `1.07 GiB` on-disk footprint `<= 40 GB`; never downloads the full ~125 GB LIDC-IDRI archive).
 ```bash
 PYTHONPATH=. python3 -m src.data.lidc_acquire --config configs/cohort_config.yaml
@@ -64,82 +64,65 @@ PYTHONPATH=. python3 -m src.data.splits --config configs/cohort_config.yaml
 PYTHONPATH=. pytest -v tests/test_phase1_geometry_and_splits.py
 ```
 
-### 3. Phase 2 — Controlled Segmentation Training (`dice` vs `dice_bce`)
-#### Smoke Test (16 nodules, 2 epochs, zero patient leakage)
+### 3. Fast 1-Fold End-to-End Smoke Test (16 Nodules, 2 Epochs)
 ```bash
 PYTHONPATH=. python3 -m src.models.train \
-  --arm dice --smoke-test \
+  --arm dice --smoke-test --fold 0 \
   --cohort-csv results/cohort_manifest.csv \
-  --split-csv results/splits.csv \
+  --folds-csv results/cv_folds.csv \
   --output-dir checkpoints
 
 PYTHONPATH=. python3 -m src.models.train \
-  --arm dice_bce --smoke-test \
+  --arm dice_bce --smoke-test --fold 0 \
   --cohort-csv results/cohort_manifest.csv \
-  --split-csv results/splits.csv \
+  --folds-csv results/cv_folds.csv \
   --output-dir checkpoints
 ```
 
-#### Full Controlled Run (Resumable Across Interruptions)
+### 4. Full 5-Fold Patient-Level CV (Recommended on Free Google Colab T4)
 ```bash
-PYTHONPATH=. python3 -m src.models.train \
-  --arm dice --arch unet3d --resume \
-  --cohort-csv results/cohort_manifest.csv \
-  --split-csv results/splits.csv \
-  --output-dir checkpoints
-
-PYTHONPATH=. python3 -m src.models.train \
-  --arm dice_bce --arch unet3d --resume \
-  --cohort-csv results/cohort_manifest.csv \
-  --split-csv results/splits.csv \
-  --output-dir checkpoints
+for fold in 0 1 2 3 4; do
+  for arm in dice dice_bce; do
+    PYTHONPATH=. python3 -m src.models.train \
+      --arm "$arm" --arch unet3d --fold "$fold" --resume \
+      --cohort-csv results/cohort_manifest.csv \
+      --folds-csv results/cv_folds.csv \
+      --output-dir checkpoints
+  done
+done
 ```
-*If GPU VRAM is tight, switch `--arch unet25d` to invoke the documented 2.5D multi-slice U-Net fallback while preserving both loss arms and all audit metrics.*
+*Completed folds are automatically skipped on restart, and interrupted folds resume from `checkpoints/<arm>_<arch>/fold_<k>/last_checkpoint.pt`. Switch `--arch unet25d` if GPU VRAM is tight.*
 
-#### Resume After Session Timeout
-Re-run the exact full command above with `--resume`; training automatically reloads `checkpoints/<arm>_<arch>/last_checkpoint.pt` (model weights, optimizer state, LR scheduler state, epoch counter, and history).
-
-### 4. Phase 3 — Unified Audit Engine
+### 5. Phases 3–5 — Out-of-Fold Audit (`n = 289`), Per-Arm Statistics, 300-DPI Figures & Verification
 ```bash
 PYTHONPATH=. python3 -m src.eval.audit_engine \
   --cohort-csv results/cohort_manifest.csv \
-  --split-csv results/splits.csv \
+  --folds-csv results/cv_folds.csv \
   --pred-root checkpoints \
   --arch unet3d \
   --output-dir results
-```
 
-### 5. Phase 4 — Statistical Audit & 300-DPI Publication Figures
-```bash
 PYTHONPATH=. python3 -m src.eval.stats_and_figures \
   --results-dir results \
   --figures-dir figures
-```
 
-### 6. Phase 5 — Reproducibility Verification & Test Suite
-```bash
-PYTHONPATH=. pytest -v tests/
 PYTHONPATH=. python3 -m src.eval.verify_reproducibility --repo-root .
+PYTHONPATH=. pytest -v tests/
 ```
 
 ---
 
 ## Free Google Colab T4 Workflow
 1. Open [notebooks/colab_t4_runner.ipynb](notebooks/colab_t4_runner.ipynb) in Google Colab and select **Runtime → Change runtime type → T4 GPU**.
-2. Run Cell 1 to verify T4 VRAM (`15 GB`) and mount Google Drive (`/content/drive/MyDrive/silent_volumetry_audit/checkpoints`).
-3. Run Cells 2–4 to clone the repo, build the lightweight LIDC-IDRI consensus cohort, and pass the 16-nodule smoke test.
-4. Run Cell 5 to train both `dice` and `dice_bce` arms with automatic per-epoch Drive checkpointing; if a 2–4 hr Colab session disconnects, simply re-run Cell 5 (`--resume` continues from the last saved epoch).
-5. Run Cell 6 to generate all master audit CSVs, statistical tables, 300-DPI figures, and `results/manifest.json`.
+2. Run Cell 1 to verify T4 VRAM (`15 GB`) and mount Google Drive (`/content/drive/MyDrive/silent_volumetry_audit_5fold`).
+3. Run Cells 2–4 to clone/pull the repo, acquire the lightweight LIDC-IDRI consensus cohort (`289` nodules, `146` patients), generate `results/cv_folds.csv`, and pass the 1-fold 16-nodule smoke test.
+4. Run Cell 5 to train all 5 folds × 2 loss arms (`dice`, `dice_bce`) at `(48, 64, 64)` @ `0.75 mm` with automatic per-fold Google Drive checkpointing; if a Colab session disconnects, simply re-run Cell 5 (`--resume` skips completed folds and resumes the active fold).
+5. Run Cell 6 to generate all strictly out-of-fold `n = 289` audit CSVs, per-arm statistical tables, 300-DPI figures, `results/manifest.json`, and sync outputs to Google Drive.
 
 ---
 
-## Expected Outputs
-- `results/PHASE1_ACQUISITION_PLAN.md`, `results/cohort_manifest.csv`, `results/splits.csv`
-- `results/master_audit_dice.csv`, `results/master_audit_dice_bce.csv`
-- `results/calibration_curves_source.csv`, `results/stats_cluster_bootstrap.csv`, `results/stats_hypothesis_tests.csv`, `results/stats_failure_detection.csv`, `results/figure4_roc_source.csv`
-- `results/manifest.json` (SHA-256 hashes, seeds, cohort counts, environment versions)
-- `figures/fig1_dice_vs_signed_volume_error.png` (300 DPI)
-- `figures/fig2_fp_fn_confidence_and_ece_gap.png` (300 DPI)
-- `figures/fig3_boundary_stratified_calibration.png` (300 DPI)
-- `figures/fig4_failure_detector_roc.png` (300 DPI)
-- `RESULTS_SUMMARY.md` (empirical results traced exclusively to `results/*.csv`)
+## Key Metric Definitions
+- **`fp_pred_conf_peak` / `fp_pred_conf_mean`:** Connected-component peak / mean predicted-class confidence `P(fg)` inside `fp_mask = (prob >= 0.5) & (~gt)` (scale `[0.5, 1.0]`).
+- **`fn_pred_conf_peak` / `fn_pred_conf_mean`:** Connected-component peak / mean predicted-class confidence `1 - P(fg)` inside `fn_mask = gt & (prob < 0.5)` (scale `[0.5, 1.0]`).
+- **`missed_lesion_peak_fg_prob`:** Untruncated `max(prob[gt])` computed strictly for whole-lesion misses (`dice < 0.10`); `NaN` with explicit `na_reason` otherwise.
+- **`tta_volume_rel_var` / `mc_dropout_volume_rel_var`:** Scale-normalized squared coefficient of variation (`Var / Mean²`, `ddof=1`) of physical volume predictions (`mm³`) across TTA flip views or MC-Dropout passes.

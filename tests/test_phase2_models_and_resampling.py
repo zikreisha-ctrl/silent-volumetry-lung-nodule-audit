@@ -73,3 +73,61 @@ def test_mc_dropout_produces_stochastic_outputs() -> None:
         y1 = torch.sigmoid(m(x))
         y2 = torch.sigmoid(m(x))
     assert not torch.allclose(y1, y2), "MC-Dropout did not produce stochastic variance!"
+
+
+def test_unified_patch_grid_and_train_only_augmentation(tmp_path) -> None:
+    """Verify (48, 64, 64) @ 0.75 mm consistency across dataset.py and train_config.yaml and train-only aug."""
+    import inspect
+    from pathlib import Path
+    import pandas as pd
+    import yaml
+
+    from src.data.dataset import NodulePatchDataset
+
+    repo_root = Path(__file__).resolve().parent.parent
+    with open(repo_root / "configs" / "train_config.yaml", "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+
+    assert tuple(cfg["patch"]["shape_zyx"]) == (48, 64, 64)
+    assert float(cfg["patch"]["working_spacing_mm"]) == 0.75
+
+    sig = inspect.signature(NodulePatchDataset.__init__)
+    assert sig.parameters["target_shape"].default == (48, 64, 64)
+    assert sig.parameters["target_spacing_mm"].default == 0.75
+
+    # Create a tiny synthetic asymmetric crop to confirm eval is deterministic and train aug transforms it
+    crop_dir = tmp_path / "crops"
+    crop_dir.mkdir()
+    img = np.linspace(-900.0, 200.0, 16 * 32 * 32, dtype=np.float32).reshape(16, 32, 32)
+    mask = np.zeros((16, 32, 32), dtype=np.uint8)
+    mask[5:11, 8:18, 12:22] = 1
+    np.savez_compressed(
+        crop_dir / "N1.npz",
+        image_hu=img,
+        mask_gt=mask,
+        spacing_zyx_mm=np.array([1.25, 0.75, 0.75], dtype=np.float64),
+    )
+    recs = pd.DataFrame(
+        [
+            {
+                "patient_id": "P1",
+                "nodule_id": "N1",
+                "split": "val",
+                "size_bin": "6-10mm",
+                "crop_path": "crops/N1.npz",
+            }
+        ]
+    )
+
+    ds_eval = NodulePatchDataset(recs, repo_root=tmp_path, augment=False)
+    s1 = ds_eval[0]
+    s2 = ds_eval[0]
+    assert s1["image"].shape == (4, 48, 64, 64)
+    assert s1["mask"].shape == (1, 48, 64, 64)
+    assert torch.equal(s1["image"], s2["image"])
+    assert torch.equal(s1["mask"], s2["mask"])
+
+    np.random.seed(123)
+    ds_train = NodulePatchDataset(recs, repo_root=tmp_path, augment=True, random_flips=True, random_rot90=True)
+    draws = [ds_train[0]["image"] for _ in range(5)]
+    assert any(not torch.equal(draws[0], d) for d in draws[1:]), "Training augmentation did not vary samples!"

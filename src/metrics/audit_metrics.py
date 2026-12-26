@@ -119,6 +119,7 @@ def audit_single_nodule(
     shell_hw_mm = float(eval_cfg["audit"]["boundary_shell_halfwidth_mm"])
     conn = int(eval_cfg["audit"]["connectivity_3d"])
     dice_hi = float(eval_cfg["audit"]["dice_high_threshold"])
+    missed_dice_thr = float(eval_cfg["audit"].get("missed_lesion_dice_threshold", 0.10))
     sf15_thr = float(eval_cfg["audit"]["silent_fail_pct_15"])
     sf25_thr = float(eval_cfg["audit"]["silent_fail_pct_25"])
 
@@ -177,26 +178,44 @@ def audit_single_nodule(
             b_arrays[bname] = (np.array([], dtype=np.float32), np.array([], dtype=np.uint8))
             na_reasons.append(f"boundary_distance_bin_{bname}_ece:empty_bin")
 
-    # FP vs FN connected-component confidence asymmetry (#1)
+    # 2a. Non-tautological Predicted-Class Error Confidence (#1) on [0.5, 1.0] for both error types:
+    #   - FP: model wrongly predicted foreground (prob >= thresh outside GT) -> confidence = prob in [0.5, 1.0]
+    #   - FN: model wrongly predicted background (prob < thresh inside GT)  -> confidence = 1.0 - prob in (0.5, 1.0]
     fp_mask = pred & (~gt)
-    fn_mask = gt & (prob < thresh)
+    fn_mask = gt & (~pred)
+    bg_conf = 1.0 - prob
 
-    fp_peak, fp_mean, fp_vox_mean, fp_n_cc = compute_component_prob_stats(fp_mask, prob, connectivity=conn)
-    fn_peak, fn_mean, fn_vox_mean, fn_n_cc = compute_component_prob_stats(fn_mask, prob, connectivity=conn)
+    fp_pred_conf_peak, fp_pred_conf_mean, fp_pred_conf_vox_mean, fp_n_cc = compute_component_prob_stats(
+        fp_mask, prob, connectivity=conn
+    )
+    fn_pred_conf_peak, fn_pred_conf_mean, fn_pred_conf_vox_mean, fn_n_cc = compute_component_prob_stats(
+        fn_mask, bg_conf, connectivity=conn
+    )
 
     if fp_n_cc == 0:
-        na_reasons.append("fp_prob:no_fp_voxels")
+        na_reasons.append("fp_pred_conf:no_fp_voxels")
     if fn_n_cc == 0:
-        na_reasons.append("fn_prob:no_fn_voxels")
+        na_reasons.append("fn_pred_conf:no_fn_voxels")
 
-    fp_vs_fn_peak_gap = (
-        float(fp_peak - fn_peak) if (math.isfinite(fp_peak) and math.isfinite(fn_peak)) else float("nan")
+    fp_vs_fn_pred_conf_peak_gap = (
+        float(fp_pred_conf_peak - fn_pred_conf_peak)
+        if (math.isfinite(fp_pred_conf_peak) and math.isfinite(fn_pred_conf_peak))
+        else float("nan")
     )
-    fp_vs_fn_mean_gap = (
-        float(fp_mean - fn_mean) if (math.isfinite(fp_mean) and math.isfinite(fn_mean)) else float("nan")
+    fp_vs_fn_pred_conf_mean_gap = (
+        float(fp_pred_conf_mean - fn_pred_conf_mean)
+        if (math.isfinite(fp_pred_conf_mean) and math.isfinite(fn_pred_conf_mean))
+        else float("nan")
     )
-    if not math.isfinite(fp_vs_fn_peak_gap):
-        na_reasons.append("fp_vs_fn_gap:missing_fp_or_fn")
+    if not math.isfinite(fp_vs_fn_pred_conf_peak_gap):
+        na_reasons.append("fp_vs_fn_pred_conf_gap:missing_fp_or_fn")
+
+    # 2b. Whole-lesion missed-nodule peak foreground probability (ONLY for dice < 0.10, untruncated max(prob[gt]))
+    if dice < missed_dice_thr:
+        missed_lesion_peak_fg_prob = float(np.max(prob[gt]))
+    else:
+        missed_lesion_peak_fg_prob = float("nan")
+        na_reasons.append(f"missed_lesion_peak_fg_prob:dice_ge_{missed_dice_thr:.2f}")
 
     # 3. Bridge / failure-detection predictors
     if np.any(pred):
@@ -240,30 +259,32 @@ def audit_single_nodule(
         signed_asym_pred = float("nan")
         na_reasons.append("pred_boundary_shell:degenerate_pred_mask")
 
-    # TTA & MC-Dropout physical volume variance (scale-normalized relative variance + raw std in mm^3)
+    # TTA & MC-Dropout physical volume relative variance: scale-normalized squared CV (Var / Mean^2)
+    # plus raw standard deviation in mm^3.
     if tta_volumes_mm3 is not None and len(tta_volumes_mm3) >= 2:
         tta_v = np.asarray(tta_volumes_mm3, dtype=np.float64)
         tta_mean = float(np.mean(tta_v))
         tta_std_mm3 = float(np.std(tta_v, ddof=1))
-        tta_vol_var = float(np.var(tta_v, ddof=1) / ((tta_mean**2) + 1e-8))
+        tta_vol_rel_var = float(np.var(tta_v, ddof=1) / ((tta_mean**2) + 1e-8))
     else:
         tta_std_mm3 = float("nan")
-        tta_vol_var = float("nan")
-        na_reasons.append("tta_volume_variance:insufficient_tta_passes")
+        tta_vol_rel_var = float("nan")
+        na_reasons.append("tta_volume_rel_var:insufficient_tta_passes")
 
     if mc_volumes_mm3 is not None and len(mc_volumes_mm3) >= 2:
         mc_v = np.asarray(mc_volumes_mm3, dtype=np.float64)
         mc_mean = float(np.mean(mc_v))
         mc_std_mm3 = float(np.std(mc_v, ddof=1))
-        mc_vol_var = float(np.var(mc_v, ddof=1) / ((mc_mean**2) + 1e-8))
+        mc_vol_rel_var = float(np.var(mc_v, ddof=1) / ((mc_mean**2) + 1e-8))
     else:
         mc_std_mm3 = float("nan")
-        mc_vol_var = float("nan")
-        na_reasons.append("mc_dropout_volume_variance:insufficient_mc_passes")
+        mc_vol_rel_var = float("nan")
+        na_reasons.append("mc_dropout_volume_rel_var:insufficient_mc_passes")
 
-    row = {
+    row: Dict[str, Any] = {
         "patient_id": str(meta["patient_id"]),
         "nodule_id": str(meta["nodule_id"]),
+        "fold": int(meta["fold"]) if ("fold" in meta and meta["fold"] is not None) else -1,
         "split": str(meta["split"]),
         "arm": str(meta["arm"]),
         "size_bin": str(meta["size_bin"]),
@@ -283,16 +304,27 @@ def audit_single_nodule(
         "silent_fail_25": silent_fail_25,
         "global_ece": round(global_ece, 6),
         "foreground_ece": round(foreground_ece, 6),
-        "fp_peak_prob": round(fp_peak, 6) if math.isfinite(fp_peak) else float("nan"),
-        "fp_mean_prob": round(fp_mean, 6) if math.isfinite(fp_mean) else float("nan"),
-        "fp_voxel_mean_prob": round(fp_vox_mean, 6) if math.isfinite(fp_vox_mean) else float("nan"),
+        "fp_pred_conf_peak": round(fp_pred_conf_peak, 6) if math.isfinite(fp_pred_conf_peak) else float("nan"),
+        "fp_pred_conf_mean": round(fp_pred_conf_mean, 6) if math.isfinite(fp_pred_conf_mean) else float("nan"),
+        "fp_pred_conf_voxel_mean": (
+            round(fp_pred_conf_vox_mean, 6) if math.isfinite(fp_pred_conf_vox_mean) else float("nan")
+        ),
         "fp_n_components": fp_n_cc,
-        "fn_missed_peak_prob": round(fn_peak, 6) if math.isfinite(fn_peak) else float("nan"),
-        "fn_missed_mean_prob": round(fn_mean, 6) if math.isfinite(fn_mean) else float("nan"),
-        "fn_voxel_mean_prob": round(fn_vox_mean, 6) if math.isfinite(fn_vox_mean) else float("nan"),
+        "fn_pred_conf_peak": round(fn_pred_conf_peak, 6) if math.isfinite(fn_pred_conf_peak) else float("nan"),
+        "fn_pred_conf_mean": round(fn_pred_conf_mean, 6) if math.isfinite(fn_pred_conf_mean) else float("nan"),
+        "fn_pred_conf_voxel_mean": (
+            round(fn_pred_conf_vox_mean, 6) if math.isfinite(fn_pred_conf_vox_mean) else float("nan")
+        ),
         "fn_n_components": fn_n_cc,
-        "fp_vs_fn_peak_gap": round(fp_vs_fn_peak_gap, 6) if math.isfinite(fp_vs_fn_peak_gap) else float("nan"),
-        "fp_vs_fn_mean_gap": round(fp_vs_fn_mean_gap, 6) if math.isfinite(fp_vs_fn_mean_gap) else float("nan"),
+        "fp_vs_fn_pred_conf_peak_gap": (
+            round(fp_vs_fn_pred_conf_peak_gap, 6) if math.isfinite(fp_vs_fn_pred_conf_peak_gap) else float("nan")
+        ),
+        "fp_vs_fn_pred_conf_mean_gap": (
+            round(fp_vs_fn_pred_conf_mean_gap, 6) if math.isfinite(fp_vs_fn_pred_conf_mean_gap) else float("nan")
+        ),
+        "missed_lesion_peak_fg_prob": (
+            round(missed_lesion_peak_fg_prob, 6) if math.isfinite(missed_lesion_peak_fg_prob) else float("nan")
+        ),
         "boundary_distance_bin_0_1mm_ece": round(b_ece["0_1mm"], 6) if math.isfinite(b_ece["0_1mm"]) else float("nan"),
         "boundary_distance_bin_1_2mm_ece": round(b_ece["1_2mm"], 6) if math.isfinite(b_ece["1_2mm"]) else float("nan"),
         "boundary_distance_bin_2_5mm_ece": round(b_ece["2_5mm"], 6) if math.isfinite(b_ece["2_5mm"]) else float("nan"),
@@ -301,15 +333,24 @@ def audit_single_nodule(
         "size_bin_global_ece": float("nan"),
         "size_bin_foreground_ece": float("nan"),
         # Bridge / failure predictors:
-        "native_mean_foreground_confidence": round(native_mean_fg_conf, 6) if math.isfinite(native_mean_fg_conf) else float("nan"),
-        "boundary_shell_entropy": round(boundary_shell_entropy, 6) if math.isfinite(boundary_shell_entropy) else float("nan"),
-        "pred_boundary_shell_entropy": round(pred_boundary_shell_entropy, 6) if math.isfinite(pred_boundary_shell_entropy) else float("nan"),
+        "native_mean_foreground_confidence": (
+            round(native_mean_fg_conf, 6) if math.isfinite(native_mean_fg_conf) else float("nan")
+        ),
+        "boundary_shell_entropy": (
+            round(boundary_shell_entropy, 6) if math.isfinite(boundary_shell_entropy) else float("nan")
+        ),
+        "pred_boundary_shell_entropy": (
+            round(pred_boundary_shell_entropy, 6) if math.isfinite(pred_boundary_shell_entropy) else float("nan")
+        ),
         "surface_to_volume_ratio": round(svr_pred, 6) if math.isfinite(svr_pred) else float("nan"),
         "gt_surface_to_volume_ratio": round(svr_gt, 6) if math.isfinite(svr_gt) else float("nan"),
-        "signed_boundary_shell_probability_asymmetry": round(signed_asym_pred, 6) if math.isfinite(signed_asym_pred) else float("nan"),
-        "tta_volume_variance": round(tta_vol_var, 8) if math.isfinite(tta_vol_var) else float("nan"),
+        "signed_boundary_shell_probability_asymmetry": (
+            round(signed_asym_pred, 6) if math.isfinite(signed_asym_pred) else float("nan")
+        ),
+        # Scale-normalized squared CV (Var / Mean^2) across TTA / MC-Dropout volume predictions:
+        "tta_volume_rel_var": round(tta_vol_rel_var, 8) if math.isfinite(tta_vol_rel_var) else float("nan"),
         "tta_volume_std_mm3": round(tta_std_mm3, 4) if math.isfinite(tta_std_mm3) else float("nan"),
-        "mc_dropout_volume_variance": round(mc_vol_var, 8) if math.isfinite(mc_vol_var) else float("nan"),
+        "mc_dropout_volume_rel_var": round(mc_vol_rel_var, 8) if math.isfinite(mc_vol_rel_var) else float("nan"),
         "mc_dropout_volume_std_mm3": round(mc_std_mm3, 4) if math.isfinite(mc_std_mm3) else float("nan"),
         "na_reason": ";".join(na_reasons) if na_reasons else "none",
     }

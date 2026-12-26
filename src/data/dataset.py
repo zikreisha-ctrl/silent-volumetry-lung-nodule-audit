@@ -130,12 +130,14 @@ class NodulePatchDataset(Dataset):
         self,
         records: pd.DataFrame,
         repo_root: Path,
-        target_shape: Tuple[int, int, int] = (32, 48, 48),
-        target_spacing_mm: float = 1.0,
+        target_shape: Tuple[int, int, int] = (48, 64, 64),
+        target_spacing_mm: float = 0.75,
         hu_min: float = -1000.0,
         hu_max: float = 400.0,
         augment: bool = False,
         random_shift_mm: float = 3.0,
+        random_flips: bool = True,
+        random_rot90: bool = True,
         hu_shift_std: float = 0.03,
         hu_noise_std: float = 0.02,
         use_coord_channels: bool = True,
@@ -149,6 +151,8 @@ class NodulePatchDataset(Dataset):
         self.hu_max = float(hu_max)
         self.augment = augment
         self.random_shift_mm = float(random_shift_mm)
+        self.random_flips = bool(random_flips)
+        self.random_rot90 = bool(random_rot90)
         self.hu_shift_std = float(hu_shift_std)
         self.hu_noise_std = float(hu_noise_std)
         self.use_coord_channels = bool(use_coord_channels)
@@ -210,15 +214,17 @@ class NodulePatchDataset(Dataset):
             )
             img_norm = normalize_hu(img_w, self.hu_min, self.hu_max)
 
-            for axis in (0, 1, 2):
-                if np.random.rand() < 0.5:
-                    img_norm = np.flip(img_norm, axis=axis).copy()
-                    mask_w = np.flip(mask_w, axis=axis).copy()
+            if self.random_flips:
+                for axis in (0, 1, 2):
+                    if np.random.rand() < 0.5:
+                        img_norm = np.flip(img_norm, axis=axis).copy()
+                        mask_w = np.flip(mask_w, axis=axis).copy()
 
-            k_rot = int(np.random.randint(0, 4))
-            if k_rot > 0:
-                img_norm = np.rot90(img_norm, k=k_rot, axes=(1, 2)).copy()
-                mask_w = np.rot90(mask_w, k=k_rot, axes=(1, 2)).copy()
+            if self.random_rot90:
+                k_rot = int(np.random.randint(0, 4))
+                if k_rot > 0:
+                    img_norm = np.rot90(img_norm, k=k_rot, axes=(1, 2)).copy()
+                    mask_w = np.rot90(mask_w, k=k_rot, axes=(1, 2)).copy()
 
             if self.hu_shift_std > 0:
                 img_norm = img_norm + float(np.random.normal(0.0, self.hu_shift_std))

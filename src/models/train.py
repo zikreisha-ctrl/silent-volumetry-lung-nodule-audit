@@ -1,13 +1,14 @@
-"""Controlled segmentation training, checkpointing/resumability, and native-space inference CLI.
+"""Controlled 5-fold CV segmentation training, per-fold checkpointing/resumability, and native-space OOF inference CLI.
 
 Supports:
-  --smoke-test     Fast 16-nodule, 2-epoch end-to-end verification (strictly patient-disjoint)
+  --smoke-test     Fast 1-fold, 16-nodule, 2-epoch end-to-end verification (strictly patient-disjoint)
   --arm            dice | dice_bce
   --arch           unet3d | unet25d (fallback)
-  --resume         Resume cleanly from last_checkpoint.pt
+  --fold           all | 0 | 1 | 2 | 3 | 4 (or comma-separated list, e.g. 0,1)
+  --resume         Skip completed folds and resume incomplete folds cleanly from last_checkpoint.pt
   --cohort-csv     Path to cohort_manifest.csv
-  --split-csv      Path to splits.csv
-  --output-dir     Output directory for checkpoints, logs, and per-nodule predictions
+  --folds-csv      Path to cv_folds.csv (5-fold rotating 3 train / 1 val / 1 test)
+  --output-dir     Output directory for per-fold checkpoints, logs, and out-of-fold predictions
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import json
 import resource
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -34,7 +35,7 @@ from src.data.dataset import (
     resample_native_to_working,
     resample_working_prob_to_native,
 )
-from src.data.splits import verify_zero_patient_leakage
+from src.data.splits import verify_zero_fold_leakage, verify_zero_patient_leakage
 from src.metrics.geometry import compute_physical_volume_mm3
 from src.models.losses import build_loss
 from src.models.unet25d import FallbackUNet25D
@@ -81,13 +82,34 @@ def compute_hard_dice_batch(logits: torch.Tensor, targets: torch.Tensor, thresh:
 
 
 def select_smoke_test_subset(merged_df: pd.DataFrame, total_nodules: int = 16) -> pd.DataFrame:
-    """Select a deterministic, strictly patient-disjoint 16-nodule subset (10 train / 3 val / 3 test)."""
-    quotas = {"train": 10, "val": 3, "test": 3}
-    parts = []
-    for split_name, q in quotas.items():
-        sub = merged_df[merged_df["split"] == split_name].sort_values("nodule_id").head(q)
-        parts.append(sub)
-    smoke_df = pd.concat(parts, ignore_index=True)
+    """Select a deterministic, strictly patient-disjoint 16-nodule subset (8 train / 2 val / 6 test).
+
+    Stratifies the 6 out-of-fold test nodules across all 3 size bins (<6mm, 6-10mm, >10mm) and
+    distinct patients so downstream cluster bootstrap, Wilcoxon/Mann-Whitney tests, and all 4
+    publication figures run cleanly end-to-end.
+    """
+    train_sub = merged_df[merged_df["split"] == "train"].sort_values("nodule_id").head(8)
+    val_sub = merged_df[merged_df["split"] == "val"].sort_values("nodule_id").head(2)
+
+    test_pool = merged_df[merged_df["split"] == "test"].sort_values("nodule_id")
+    test_parts: List[pd.DataFrame] = []
+    chosen_ids: set = set()
+    # Pick 2 nodules per size bin (preferring distinct patients) so all 3 size bins are covered
+    for sbin in ("<6mm", "6-10mm", ">10mm"):
+        bin_pool = test_pool[test_pool["size_bin"] == sbin]
+        # Prefer unique patients first
+        picked = bin_pool.drop_duplicates(subset=["patient_id"], keep="first").head(2)
+        if len(picked) < 2:
+            picked = bin_pool.head(2)
+        test_parts.append(picked)
+        chosen_ids.update(picked["nodule_id"].tolist())
+    test_sub = pd.concat(test_parts, ignore_index=True)
+    if len(test_sub) < 6:
+        rem = test_pool[~test_pool["nodule_id"].isin(chosen_ids)].head(6 - len(test_sub))
+        test_sub = pd.concat([test_sub, rem], ignore_index=True)
+    test_sub = test_sub.head(6)
+
+    smoke_df = pd.concat([train_sub, val_sub, test_sub], ignore_index=True)
     assert len(smoke_df) == min(total_nodules, len(merged_df))
     verify_zero_patient_leakage(smoke_df[["patient_id", "nodule_id", "split", "size_bin"]])
     return smoke_df
@@ -101,6 +123,7 @@ def run_inference_and_save(
     device: torch.device,
     cfg: dict,
     seed: int,
+    fold_id: int,
 ) -> Dict[str, Any]:
     """Run deterministic inference, TTA flip ensemble, and MC-Dropout in native physical space."""
     pred_dir.mkdir(parents=True, exist_ok=True)
@@ -177,8 +200,9 @@ def run_inference_and_save(
         # 3. MC-Dropout passes (physical volumes in mm^3)
         mc_vols = []
         if mc_passes > 0:
-            # Seed deterministically per nodule so MC-Dropout is 100% reproducible
-            nodule_seed = seed + (abs(hash(nodule_id)) % 100000)
+            # Deterministic per-nodule seed (independent of Python's randomized hash())
+            nodule_offset = sum((i + 1) * ord(ch) for i, ch in enumerate(nodule_id)) % 100000
+            nodule_seed = seed + nodule_offset
             torch.manual_seed(nodule_seed)
             if torch.cuda.is_available():
                 torch.cuda.manual_seed(nodule_seed)
@@ -202,6 +226,7 @@ def run_inference_and_save(
             tta_volumes_mm3=np.asarray(tta_vols, dtype=np.float64),
             mc_volumes_mm3=np.asarray(mc_vols, dtype=np.float64),
             spacing_zyx_mm=np.asarray(spacing_zyx, dtype=np.float64),
+            fold=np.int32(fold_id),
         )
 
     return {
@@ -212,81 +237,89 @@ def run_inference_and_save(
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Train controlled lung nodule segmentation model.")
-    parser.add_argument("--config", type=Path, default=Path("configs/train_config.yaml"))
-    parser.add_argument("--arm", choices=["dice", "dice_bce"], required=True)
-    parser.add_argument("--arch", choices=["unet3d", "unet25d"], default=None)
-    parser.add_argument("--cohort-csv", type=Path, default=Path("results/cohort_manifest.csv"))
-    parser.add_argument("--split-csv", type=Path, default=Path("results/splits.csv"))
-    parser.add_argument("--output-dir", type=Path, default=Path("checkpoints"))
-    parser.add_argument("--smoke-test", action="store_true")
-    parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--predict-only", action="store_true")
-    parser.add_argument("--epochs", type=int, default=None)
-    parser.add_argument("--chunk-epochs", type=int, default=None, help="Run at most K epochs in this invocation before saving checkpoint and exiting cleanly.")
-    parser.add_argument("--batch-size", type=int, default=None)
-    parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--eval-splits", type=str, default=None, help="Comma-separated splits to predict, e.g. val,test")
-    args = parser.parse_args()
+def _is_fold_complete(fold_dir: Path, expected_epochs: int, expected_nodule_ids: List[str]) -> Optional[Dict[str, Any]]:
+    meta_path = fold_dir / "run_metadata.json"
+    pred_dir = fold_dir / "predictions"
+    if not meta_path.exists() or not pred_dir.exists():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not meta.get("completed", False):
+        return None
+    if int(meta.get("epochs_completed", 0)) < expected_epochs:
+        return None
+    for nid in expected_nodule_ids:
+        if not (pred_dir / f"{nid}.npz").exists():
+            return None
+    return meta
 
-    with open(args.config, "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
 
-    repo_root = args.config.resolve().parent.parent
-    seed = int(args.seed if args.seed is not None else cfg["training"]["seed"])
-    seed_everything(seed)
+def train_single_fold(
+    fold_id: int,
+    fold_merged_df: pd.DataFrame,
+    arm: str,
+    arch: str,
+    arm_root_dir: Path,
+    repo_root: Path,
+    device: torch.device,
+    cfg: dict,
+    epochs: int,
+    batch_size: int,
+    base_seed: int,
+    eval_split_list: List[str],
+    smoke_test: bool,
+    resume: bool,
+    predict_only: bool,
+    chunk_epochs: Optional[int],
+) -> Dict[str, Any]:
+    """Train (or resume) a single CV fold and export strictly out-of-fold native-space predictions."""
+    fold_seed = base_seed + 1000 * fold_id
+    seed_everything(fold_seed)
 
-    arch = args.arch or str(cfg["model"]["primary_arch"])
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    batch_size = int(
-        args.batch_size
-        if args.batch_size is not None
-        else (cfg["training"]["batch_size_gpu"] if device.type == "cuda" else cfg["training"]["batch_size_cpu"])
-    )
-    epochs = int(
-        args.epochs
-        if args.epochs is not None
-        else (cfg["training"]["smoke_test_epochs"] if args.smoke_test else cfg["training"]["epochs"])
-    )
+    if smoke_test:
+        fold_merged_df = select_smoke_test_subset(
+            fold_merged_df, total_nodules=int(cfg["training"]["smoke_test_nodules"])
+        )
+        # Save exact 1-fold smoke subset so audit_engine.py --smoke-test evaluates identical nodules
+        smoke_folds_out = fold_merged_df[["patient_id", "nodule_id", "split", "size_bin"]].copy()
+        smoke_folds_out.insert(0, "fold", int(fold_id))
+        arm_root_dir.mkdir(parents=True, exist_ok=True)
+        smoke_folds_out.to_csv(arm_root_dir / "smoke_folds.csv", index=False)
 
-    cohort_df = pd.read_csv(args.cohort_csv)
-    split_df = pd.read_csv(args.split_csv)
-    verify_zero_patient_leakage(split_df)
+    train_df = fold_merged_df[fold_merged_df["split"] == "train"].reset_index(drop=True)
+    val_df = fold_merged_df[fold_merged_df["split"] == "val"].reset_index(drop=True)
+    eval_df = fold_merged_df[fold_merged_df["split"].isin(eval_split_list)].reset_index(drop=True)
 
-    merged_df = cohort_df.merge(
-        split_df[["nodule_id", "split"]],
-        on="nodule_id",
-        how="inner",
-        validate="one_to_one",
-    )
-    assert len(merged_df) == len(cohort_df), "Mismatch between cohort_manifest.csv and splits.csv!"
-
-    if args.smoke_test:
-        merged_df = select_smoke_test_subset(merged_df, total_nodules=int(cfg["training"]["smoke_test_nodules"]))
-
-    train_df = merged_df[merged_df["split"] == "train"].reset_index(drop=True)
-    val_df = merged_df[merged_df["split"] == "val"].reset_index(drop=True)
-    eval_split_list = (
-        [s.strip() for s in args.eval_splits.split(",") if s.strip()]
-        if args.eval_splits
-        else list(cfg["inference"]["eval_splits"])
-    )
-    eval_df = merged_df[merged_df["split"].isin(eval_split_list)].reset_index(drop=True)
-
-    # Double-check zero patient overlap between train and val/eval
+    # Strict anti-leakage assertions within fold
     train_patients = set(train_df["patient_id"].astype(str))
+    val_patients = set(val_df["patient_id"].astype(str))
     eval_patients = set(eval_df["patient_id"].astype(str))
+    assert train_patients.isdisjoint(val_patients), f"PATIENT LEAKAGE between train and val in fold {fold_id}!"
     if "train" not in eval_split_list:
-        assert train_patients.isdisjoint(eval_patients), "PATIENT LEAKAGE between train and eval splits!"
+        assert train_patients.isdisjoint(eval_patients), f"PATIENT LEAKAGE between train and eval in fold {fold_id}!"
+    if "val" not in eval_split_list:
+        assert val_patients.isdisjoint(eval_patients), (
+            f"VAL/TEST MIXING DETECTED in fold {fold_id}: checkpoint-selection val overlaps eval split!"
+        )
 
-    run_subdir = f"{args.arm}_{arch}_smoke" if args.smoke_test else f"{args.arm}_{arch}"
-    arm_dir = args.output_dir / run_subdir
-    arm_dir.mkdir(parents=True, exist_ok=True)
-    last_ckpt_path = arm_dir / "last_checkpoint.pt"
-    best_ckpt_path = arm_dir / "best_checkpoint.pt"
-    log_csv_path = arm_dir / "training_log.csv"
-    pred_dir = arm_dir / "predictions"
+    fold_dir = arm_root_dir / f"fold_{fold_id}"
+    fold_dir.mkdir(parents=True, exist_ok=True)
+    last_ckpt_path = fold_dir / "last_checkpoint.pt"
+    best_ckpt_path = fold_dir / "best_checkpoint.pt"
+    log_csv_path = fold_dir / "training_log.csv"
+    pred_dir = fold_dir / "predictions"
+
+    expected_eval_ids = eval_df["nodule_id"].astype(str).tolist()
+    if resume and not predict_only:
+        existing_meta = _is_fold_complete(fold_dir, epochs, expected_eval_ids)
+        if existing_meta is not None:
+            print(
+                f"[SKIP COMPLETE] arm={arm} arch={arch} fold={fold_id} already finished "
+                f"({existing_meta['epochs_completed']} epochs, {len(expected_eval_ids)} OOF predictions)."
+            )
+            return existing_meta
 
     target_shape = tuple(int(v) for v in cfg["patch"]["shape_zyx"])
     target_spacing = float(cfg["patch"]["working_spacing_mm"])
@@ -303,6 +336,8 @@ def main() -> None:
         hu_max=hu_max,
         augment=True,
         random_shift_mm=float(cfg["augmentation"]["random_shift_mm"]),
+        random_flips=bool(cfg["augmentation"].get("random_flips", True)),
+        random_rot90=bool(cfg["augmentation"].get("random_rot90", True)),
         hu_shift_std=float(cfg["augmentation"]["hu_shift_std"]),
         hu_noise_std=float(cfg["augmentation"]["hu_noise_std"]),
         use_coord_channels=use_coords,
@@ -319,13 +354,13 @@ def main() -> None:
     )
 
     g = torch.Generator()
-    g.manual_seed(seed)
+    g.manual_seed(fold_seed)
     train_loader = DataLoader(
         train_ds,
         batch_size=batch_size,
         shuffle=True,
         num_workers=int(cfg["training"]["num_workers"]),
-        worker_init_fn=make_worker_init_fn(seed),
+        worker_init_fn=make_worker_init_fn(fold_seed),
         generator=g,
     )
     val_loader = DataLoader(
@@ -336,7 +371,7 @@ def main() -> None:
     )
 
     model = build_model(arch, cfg["model"]).to(device)
-    criterion = build_loss(args.arm, cfg["losses"])
+    criterion = build_loss(arm, cfg["losses"])
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=float(cfg["training"]["learning_rate"]),
@@ -348,7 +383,7 @@ def main() -> None:
     best_val_dice = -1.0
     history: List[Dict[str, Any]] = []
 
-    if args.resume and last_ckpt_path.exists():
+    if resume and last_ckpt_path.exists():
         ckpt = torch.load(last_ckpt_path, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
@@ -356,17 +391,20 @@ def main() -> None:
         start_epoch = int(ckpt["epoch"]) + 1
         best_val_dice = float(ckpt["best_val_dice"])
         history = list(ckpt.get("history", []))
-        print(f"[RESUME] Loaded {last_ckpt_path} at epoch {start_epoch - 1} (best_val_dice={best_val_dice:.4f})")
+        print(
+            f"[RESUME] Loaded {last_ckpt_path} at fold={fold_id} epoch {start_epoch - 1} "
+            f"(best_val_dice={best_val_dice:.4f})"
+        )
 
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
 
     t0 = time.time()
     end_epoch = epochs
-    if args.chunk_epochs is not None:
-        end_epoch = min(epochs, start_epoch + int(args.chunk_epochs) - 1)
+    if chunk_epochs is not None:
+        end_epoch = min(epochs, start_epoch + int(chunk_epochs) - 1)
 
-    if not args.predict_only:
+    if not predict_only:
         for epoch in range(start_epoch, end_epoch + 1):
             ep_start = time.time()
             model.train()
@@ -405,6 +443,7 @@ def main() -> None:
             ep_sec = time.time() - ep_start
 
             row_log = {
+                "fold": fold_id,
                 "epoch": epoch,
                 "lr": float(optimizer.param_groups[0]["lr"]),
                 "train_loss": round(mean_tr_loss, 6),
@@ -415,18 +454,23 @@ def main() -> None:
             }
             history.append(row_log)
 
-            # Write log CSV atomically after every epoch (Colab interruption-safe)
+            # Write log CSV after every epoch (Colab interruption-safe)
             with open(log_csv_path, "w", newline="", encoding="utf-8") as lf:
                 writer = csv.DictWriter(lf, fieldnames=list(row_log.keys()))
                 writer.writeheader()
                 writer.writerows(history)
 
+            is_best = mean_val_dice >= best_val_dice
+            if is_best:
+                best_val_dice = mean_val_dice
+
             state = {
+                "fold": fold_id,
                 "epoch": epoch,
-                "arm": args.arm,
+                "arm": arm,
                 "arch": arch,
-                "seed": seed,
-                "best_val_dice": max(best_val_dice, mean_val_dice),
+                "seed": fold_seed,
+                "best_val_dice": best_val_dice,
                 "model_state_dict": model.state_dict(),
                 "optimizer_state_dict": optimizer.state_dict(),
                 "scheduler_state_dict": scheduler.state_dict(),
@@ -434,23 +478,23 @@ def main() -> None:
                 "config": cfg,
             }
             torch.save(state, last_ckpt_path)
-
-            if mean_val_dice >= best_val_dice:
-                best_val_dice = mean_val_dice
-                state["best_val_dice"] = best_val_dice
+            if is_best:
                 torch.save(state, best_ckpt_path)
 
             print(
-                f"[{args.arm}|{arch}] Epoch {epoch:03d}/{epochs:03d} | "
+                f"[{arm}|{arch}|fold={fold_id}] Epoch {epoch:03d}/{epochs:03d} | "
                 f"tr_loss={mean_tr_loss:.4f} tr_dice={mean_tr_dice:.4f} | "
                 f"val_loss={mean_val_loss:.4f} val_dice={mean_val_dice:.4f} | {ep_sec:.1f}s"
             )
 
-    if not args.predict_only and end_epoch < epochs:
-        print(f"[CHUNK DONE] Completed through epoch {end_epoch}/{epochs}; re-run with --resume to continue.")
-        return
+    if not predict_only and end_epoch < epochs:
+        print(
+            f"[CHUNK DONE] fold={fold_id} completed through epoch {end_epoch}/{epochs}; "
+            f"re-run with --resume to continue."
+        )
+        return {"fold": fold_id, "completed": False, "epochs_completed": end_epoch}
 
-    # Load best checkpoint for native-space inference & prediction export
+    # Load best inner-val checkpoint for strictly out-of-fold test inference & prediction export
     eval_ckpt = best_ckpt_path if best_ckpt_path.exists() else last_ckpt_path
     ckpt = torch.load(eval_ckpt, map_location=device, weights_only=False)
     model.load_state_dict(ckpt["model_state_dict"])
@@ -461,7 +505,8 @@ def main() -> None:
         pred_dir=pred_dir,
         device=device,
         cfg=cfg,
-        seed=seed,
+        seed=fold_seed,
+        fold_id=fold_id,
     )
 
     total_sec = time.time() - t0
@@ -472,13 +517,17 @@ def main() -> None:
     n_params = int(sum(p.numel() for p in model.parameters()))
 
     meta = {
-        "arm": args.arm,
+        "arm": arm,
         "arch": arch,
-        "smoke_test": bool(args.smoke_test),
-        "seed": seed,
+        "fold": fold_id,
+        "completed": True,
+        "smoke_test": bool(smoke_test),
+        "seed": fold_seed,
         "epochs_completed": int(ckpt["epoch"]),
         "best_val_dice": round(float(ckpt["best_val_dice"]), 6),
         "n_params": n_params,
+        "patch_shape_zyx": list(target_shape),
+        "working_spacing_mm": target_spacing,
         "n_train_nodules": int(len(train_df)),
         "n_val_nodules": int(len(val_df)),
         "n_eval_nodules": int(len(eval_df)),
@@ -493,12 +542,135 @@ def main() -> None:
         "training_log_csv": str(log_csv_path),
         "predictions_dir": str(pred_dir),
         "inference_summary": inf_summary,
-        "environment": collect_environment_info(seed),
+        "environment": collect_environment_info(fold_seed),
     }
-    with open(arm_dir / "run_metadata.json", "w", encoding="utf-8") as mf:
+    with open(fold_dir / "run_metadata.json", "w", encoding="utf-8") as mf:
         json.dump(meta, mf, indent=2)
 
     print(json.dumps(meta, indent=2))
+    return meta
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train controlled 5-fold CV lung nodule segmentation model.")
+    parser.add_argument("--config", type=Path, default=Path("configs/train_config.yaml"))
+    parser.add_argument("--arm", choices=["dice", "dice_bce"], required=True)
+    parser.add_argument("--arch", choices=["unet3d", "unet25d"], default=None)
+    parser.add_argument("--cohort-csv", type=Path, default=Path("results/cohort_manifest.csv"))
+    parser.add_argument("--folds-csv", type=Path, default=Path("results/cv_folds.csv"))
+    parser.add_argument("--split-csv", type=Path, default=None, help="Optional legacy alias for --folds-csv.")
+    parser.add_argument(
+        "--fold",
+        type=str,
+        default="all",
+        help="Fold index (0..4), comma-separated indices, or 'all' (defaults to fold 0 under --smoke-test).",
+    )
+    parser.add_argument("--output-dir", type=Path, default=Path("checkpoints"))
+    parser.add_argument("--smoke-test", action="store_true")
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--predict-only", action="store_true")
+    parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument(
+        "--chunk-epochs",
+        type=int,
+        default=None,
+        help="Run at most K epochs per fold in this invocation before saving checkpoint and exiting cleanly.",
+    )
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--eval-splits", type=str, default=None, help="Comma-separated splits to predict (default: test).")
+    args = parser.parse_args()
+
+    with open(args.config, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+
+    repo_root = args.config.resolve().parent.parent
+    seed = int(args.seed if args.seed is not None else cfg["training"]["seed"])
+    arch = args.arch or str(cfg["model"]["primary_arch"])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    batch_size = int(
+        args.batch_size
+        if args.batch_size is not None
+        else (cfg["training"]["batch_size_gpu"] if device.type == "cuda" else cfg["training"]["batch_size_cpu"])
+    )
+    epochs = int(
+        args.epochs
+        if args.epochs is not None
+        else (cfg["training"]["smoke_test_epochs"] if args.smoke_test else cfg["training"]["epochs"])
+    )
+    eval_split_list = (
+        [s.strip() for s in args.eval_splits.split(",") if s.strip()]
+        if args.eval_splits
+        else list(cfg["inference"]["eval_splits"])
+    )
+
+    cohort_df = pd.read_csv(args.cohort_csv)
+    folds_path = args.split_csv if args.split_csv is not None else args.folds_csv
+    folds_df = pd.read_csv(folds_path)
+
+    if "fold" in folds_df.columns:
+        verify_zero_fold_leakage(folds_df)
+        available_folds = sorted(int(f) for f in folds_df["fold"].unique())
+    else:
+        verify_zero_patient_leakage(folds_df)
+        folds_df = folds_df.copy()
+        folds_df["fold"] = 0
+        available_folds = [0]
+
+    if args.fold.strip().lower() == "all":
+        folds_to_run = [available_folds[0]] if args.smoke_test else available_folds
+    else:
+        folds_to_run = [int(x.strip()) for x in args.fold.split(",") if x.strip()]
+        for f_id in folds_to_run:
+            if f_id not in available_folds:
+                raise ValueError(f"Requested fold {f_id} not found in {folds_path} (available: {available_folds})")
+
+    run_subdir = f"{args.arm}_{arch}_smoke" if args.smoke_test else f"{args.arm}_{arch}"
+    arm_root_dir = args.output_dir / run_subdir
+    arm_root_dir.mkdir(parents=True, exist_ok=True)
+
+    fold_metas: List[Dict[str, Any]] = []
+    for fold_id in folds_to_run:
+        fold_split = folds_df[folds_df["fold"] == fold_id][["nodule_id", "split"]].copy()
+        merged_df = cohort_df.merge(
+            fold_split,
+            on="nodule_id",
+            how="inner",
+            validate="one_to_one",
+        )
+        assert len(merged_df) == len(cohort_df), (
+            f"Mismatch between cohort_manifest.csv ({len(cohort_df)}) and fold {fold_id} ({len(merged_df)})!"
+        )
+        fmeta = train_single_fold(
+            fold_id=fold_id,
+            fold_merged_df=merged_df,
+            arm=args.arm,
+            arch=arch,
+            arm_root_dir=arm_root_dir,
+            repo_root=repo_root,
+            device=device,
+            cfg=cfg,
+            epochs=epochs,
+            batch_size=batch_size,
+            base_seed=seed,
+            eval_split_list=eval_split_list,
+            smoke_test=bool(args.smoke_test),
+            resume=bool(args.resume),
+            predict_only=bool(args.predict_only),
+            chunk_epochs=args.chunk_epochs,
+        )
+        fold_metas.append(fmeta)
+
+    summary = {
+        "arm": args.arm,
+        "arch": arch,
+        "smoke_test": bool(args.smoke_test),
+        "folds_requested": folds_to_run,
+        "folds_completed": [m["fold"] for m in fold_metas if m.get("completed")],
+        "fold_results": fold_metas,
+    }
+    with open(arm_root_dir / "cv_summary.json", "w", encoding="utf-8") as sf:
+        json.dump(summary, sf, indent=2)
 
 
 if __name__ == "__main__":

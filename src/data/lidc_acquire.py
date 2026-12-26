@@ -104,10 +104,14 @@ def deduplicate_lidc_xml_files(xml_files: List[Dict[str, str]]) -> List[Tuple[st
     return parsed
 
 
+LIDC_POLYGON_CONTAINS_RADIUS = 0.0
+
+
 def _rasterize_polygon_bbox(
     points_xy: List[Tuple[float, float]],
     height: int,
     width: int,
+    radius: float = LIDC_POLYGON_CONTAINS_RADIUS,
 ) -> Tuple[int, int, int, int, np.ndarray]:
     """Rasterize a 2D polygon on pixel centers (x=col, y=row) within its tight bounding box."""
     xs = [p[0] for p in points_xy]
@@ -125,7 +129,7 @@ def _rasterize_polygon_bbox(
     )
     coords = np.column_stack([grid_x.ravel(), grid_y.ravel()])
     poly = MplPath(np.asarray(points_xy, dtype=np.float64))
-    inside = poly.contains_points(coords, radius=1e-9).reshape((y1 - y0 + 1, x1 - x0 + 1))
+    inside = poly.contains_points(coords, radius=radius).reshape((y1 - y0 + 1, x1 - x0 + 1))
     return y0, y1 + 1, x0, x1 + 1, inside
 
 
@@ -135,6 +139,7 @@ def parse_series_reader_annotations(
     height: int,
     width: int,
     z_tol_mm: float = 0.01,
+    polygon_radius: float = LIDC_POLYGON_CONTAINS_RADIUS,
 ) -> List[Dict[str, Any]]:
     """Parse and rasterize all valid reader nodule annotations (>=3 mm with characteristics)."""
     parsed_xmls = deduplicate_lidc_xml_files(xml_files)
@@ -213,13 +218,14 @@ def parse_series_reader_annotations(
                     )
                     coords = np.column_stack([grid_x.ravel(), grid_y.ravel()])
                     mask2d = np.zeros((y1 - y0 + 1, x1 - x0 + 1), dtype=bool)
+                    # Use identical boundary radius for both inclusion and exclusion polygons
+                    # (LIDC edgeMap strict-interior convention: polygon_radius=0.0).
                     for poly_pts in incls:
                         mp = MplPath(np.asarray(poly_pts, dtype=np.float64))
-                        # Strict interior matches LIDC edgeMap convention (radius=0)
-                        mask2d |= mp.contains_points(coords, radius=0.0).reshape(mask2d.shape)
+                        mask2d |= mp.contains_points(coords, radius=polygon_radius).reshape(mask2d.shape)
                     for poly_pts in excls:
                         mp = MplPath(np.asarray(poly_pts, dtype=np.float64))
-                        mask2d &= ~mp.contains_points(coords, radius=1e-9).reshape(mask2d.shape)
+                        mask2d &= ~mp.contains_points(coords, radius=polygon_radius).reshape(mask2d.shape)
 
                     cnt = int(np.count_nonzero(mask2d))
                     if cnt > 0:

@@ -1,4 +1,12 @@
-"""Phase 3 Unified Audit Engine: exports master_audit_dice.csv, master_audit_dice_bce.csv, and calibration_curves_source.csv."""
+"""Phase 3 Unified Out-of-Fold Audit Engine.
+
+Aggregates strictly out-of-fold `test` predictions across all 5 patient-level CV folds
+(n = 289 nodules across 146 patients, zero val+test mixing) and exports:
+  - `results/master_audit_dice.csv`
+  - `results/master_audit_dice_bce.csv`
+  - `results/calibration_curves_source.csv`
+  - `results/phase3_audit_summary.json`
+"""
 
 from __future__ import annotations
 
@@ -12,7 +20,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.data.splits import verify_zero_patient_leakage
+from src.data.splits import verify_zero_fold_leakage, verify_zero_patient_leakage
 from src.metrics.audit_metrics import audit_single_nodule, compute_binary_ece
 from src.metrics.geometry import compute_signed_distance_mm
 
@@ -20,6 +28,7 @@ from src.metrics.geometry import compute_signed_distance_mm
 REQUIRED_MASTER_COLUMNS = [
     "patient_id",
     "nodule_id",
+    "fold",
     "split",
     "arm",
     "size_bin",
@@ -39,12 +48,13 @@ REQUIRED_MASTER_COLUMNS = [
     "silent_fail_25",
     "global_ece",
     "foreground_ece",
-    "fp_peak_prob",
-    "fp_mean_prob",
-    "fn_missed_peak_prob",
-    "fn_missed_mean_prob",
-    "fp_vs_fn_peak_gap",
-    "fp_vs_fn_mean_gap",
+    "fp_pred_conf_peak",
+    "fp_pred_conf_mean",
+    "fn_pred_conf_peak",
+    "fn_pred_conf_mean",
+    "fp_vs_fn_pred_conf_peak_gap",
+    "fp_vs_fn_pred_conf_mean_gap",
+    "missed_lesion_peak_fg_prob",
     "boundary_distance_bin_0_1mm_ece",
     "boundary_distance_bin_1_2mm_ece",
     "boundary_distance_bin_2_5mm_ece",
@@ -55,33 +65,76 @@ REQUIRED_MASTER_COLUMNS = [
     "boundary_shell_entropy",
     "surface_to_volume_ratio",
     "signed_boundary_shell_probability_asymmetry",
-    "tta_volume_variance",
-    "mc_dropout_volume_variance",
+    "tta_volume_rel_var",
+    "mc_dropout_volume_rel_var",
     "na_reason",
 ]
+
+
+def _resolve_arm_eval_table(
+    arm: str,
+    arch: str,
+    cohort_df: pd.DataFrame,
+    folds_df: pd.DataFrame,
+    pred_root: Path,
+    eval_cfg: Dict[str, Any],
+    smoke_test: bool,
+) -> Tuple[Path, pd.DataFrame]:
+    arm_root = pred_root / (f"{arm}_{arch}_smoke" if smoke_test else f"{arm}_{arch}")
+    if not arm_root.exists():
+        raise FileNotFoundError(f"Arm prediction root not found: {arm_root}")
+
+    if smoke_test and (arm_root / "smoke_folds.csv").exists():
+        active_folds = pd.read_csv(arm_root / "smoke_folds.csv")
+        verify_zero_patient_leakage(active_folds[["patient_id", "nodule_id", "split", "size_bin"]])
+    else:
+        active_folds = folds_df.copy()
+        if "fold" in active_folds.columns and active_folds["fold"].nunique() >= 2:
+            verify_zero_fold_leakage(active_folds)
+        else:
+            verify_zero_patient_leakage(active_folds[["patient_id", "nodule_id", "split", "size_bin"]])
+            if "fold" not in active_folds.columns:
+                active_folds["fold"] = 0
+
+    eval_splits = set(eval_cfg["statistics"]["primary_eval_splits"])
+    test_folds = active_folds[active_folds["split"].isin(eval_splits)].copy()
+    if not test_folds["nodule_id"].is_unique:
+        raise AssertionError(
+            f"Non-unique out-of-fold evaluation rows detected for arm={arm}; each nodule must appear once."
+        )
+
+    merged = cohort_df.merge(
+        test_folds[["fold", "nodule_id", "split"]],
+        on="nodule_id",
+        how="inner",
+        validate="one_to_one",
+    )
+    if not smoke_test and active_folds["fold"].nunique() >= 2:
+        assert len(merged) == len(cohort_df), (
+            f"Expected all {len(cohort_df)} out-of-fold test nodules, got {len(merged)}."
+        )
+    return arm_root, merged.sort_values(["fold", "nodule_id"]).reset_index(drop=True)
 
 
 def evaluate_arm(
     arm: str,
     arch: str,
     cohort_df: pd.DataFrame,
-    split_df: pd.DataFrame,
+    folds_df: pd.DataFrame,
     pred_root: Path,
     repo_root: Path,
     eval_cfg: Dict[str, Any],
+    smoke_test: bool = False,
 ) -> Tuple[pd.DataFrame, List[Dict[str, Any]]]:
-    pred_dir = pred_root / f"{arm}_{arch}" / "predictions"
-    if not pred_dir.exists():
-        raise FileNotFoundError(f"Prediction directory not found: {pred_dir}")
-
-    merged = cohort_df.merge(
-        split_df[["nodule_id", "split"]],
-        on="nodule_id",
-        how="inner",
-        validate="one_to_one",
+    arm_root, eval_df = _resolve_arm_eval_table(
+        arm=arm,
+        arch=arch,
+        cohort_df=cohort_df,
+        folds_df=folds_df,
+        pred_root=pred_root,
+        eval_cfg=eval_cfg,
+        smoke_test=smoke_test,
     )
-    eval_splits = set(eval_cfg["statistics"]["primary_eval_splits"])
-    eval_df = merged[merged["split"].isin(eval_splits)].sort_values("nodule_id").reset_index(drop=True)
 
     n_bins = int(eval_cfg["audit"]["ece_n_bins"])
     fg_dil_mm = float(eval_cfg["audit"]["foreground_roi_dilation_mm"])
@@ -97,12 +150,25 @@ def evaluate_arm(
 
     for _, mrow in eval_df.iterrows():
         nid = str(mrow["nodule_id"])
-        pred_file = pred_dir / f"{nid}.npz"
+        fold_id = int(mrow["fold"])
+        pred_file = arm_root / f"fold_{fold_id}" / "predictions" / f"{nid}.npz"
         if not pred_file.exists():
-            raise FileNotFoundError(f"Missing prediction file for {nid}: {pred_file}")
+            # Fallback for flat legacy layout if fold_k subdir is absent
+            legacy_file = arm_root / "predictions" / f"{nid}.npz"
+            if legacy_file.exists():
+                pred_file = legacy_file
+            else:
+                raise FileNotFoundError(f"Missing out-of-fold prediction file for {nid} (fold {fold_id}): {pred_file}")
 
         gt_npz = np.load(repo_root / str(mrow["crop_path"]))
         pred_npz = np.load(pred_file)
+
+        if "fold" in pred_npz:
+            saved_fold = int(pred_npz["fold"])
+            if saved_fold != fold_id:
+                raise AssertionError(
+                    f"FOLD MISMATCH for {nid}: expected fold={fold_id}, prediction file recorded fold={saved_fold}"
+                )
 
         gt_mask = gt_npz["mask_gt"].astype(np.uint8)
         spacing_zyx = tuple(float(v) for v in gt_npz["spacing_zyx_mm"])
@@ -117,6 +183,7 @@ def evaluate_arm(
         meta = {
             "patient_id": str(mrow["patient_id"]),
             "nodule_id": nid,
+            "fold": fold_id,
             "split": str(mrow["split"]),
             "arm": arm,
             "size_bin": str(mrow["size_bin"]),
@@ -168,7 +235,7 @@ def evaluate_arm(
     df["size_bin_global_ece"] = df["size_bin"].map(sbin_global_map)
     df["size_bin_foreground_ece"] = df["size_bin"].map(sbin_fg_map)
 
-    # Build Figure 3 calibration curve source rows (strictly from real predictions)
+    # Build Figure 3 calibration curve source rows (strictly from real OOF predictions)
     calib_rows: List[Dict[str, Any]] = []
     for (sbin, bname), p_list in sorted(pooled_bdist_p.items()):
         p_all = np.concatenate(p_list)
@@ -192,13 +259,14 @@ def evaluate_arm(
                 }
             )
 
-    # Validate zero undocumented NaNs
+    # Validate required columns and zero undocumented NaNs
     for col in REQUIRED_MASTER_COLUMNS:
         assert col in df.columns, f"Missing required master audit column: {col}"
-    # Core non-nullable columns must have zero NaNs
+
     strict_non_null = [
         "patient_id",
         "nodule_id",
+        "fold",
         "split",
         "arm",
         "size_bin",
@@ -221,8 +289,8 @@ def evaluate_arm(
         "size_bin_global_ece",
         "size_bin_foreground_ece",
         "boundary_shell_entropy",
-        "tta_volume_variance",
-        "mc_dropout_volume_variance",
+        "tta_volume_rel_var",
+        "mc_dropout_volume_rel_var",
         "na_reason",
     ]
     for col in strict_non_null:
@@ -230,8 +298,8 @@ def evaluate_arm(
         if n_na > 0:
             raise AssertionError(f"Unexpected NaN in strict column '{col}' for arm={arm}: {n_na} rows")
 
-    # Any NaN in conditional columns MUST have a non-'none' na_reason
-    for idx, r in df.iterrows():
+    # Any NaN in conditional columns MUST have an explicit na_reason
+    for _, r in df.iterrows():
         has_any_na = r.isna().any()
         if has_any_na and str(r["na_reason"]) == "none":
             na_cols = [c for c in df.columns if pd.isna(r[c])]
@@ -241,13 +309,15 @@ def evaluate_arm(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Phase 3 Unified Audit Engine across both loss arms.")
+    parser = argparse.ArgumentParser(description="Run Phase 3 Unified Out-of-Fold Audit Engine across both loss arms.")
     parser.add_argument("--eval-config", type=Path, default=Path("configs/eval_config.yaml"))
     parser.add_argument("--cohort-csv", type=Path, default=Path("results/cohort_manifest.csv"))
-    parser.add_argument("--split-csv", type=Path, default=Path("results/splits.csv"))
+    parser.add_argument("--folds-csv", type=Path, default=Path("results/cv_folds.csv"))
+    parser.add_argument("--split-csv", type=Path, default=None, help="Optional legacy alias for --folds-csv.")
     parser.add_argument("--pred-root", type=Path, default=Path("checkpoints"))
     parser.add_argument("--arch", choices=["unet3d", "unet25d"], default="unet3d")
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
+    parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
     with open(args.eval_config, "r", encoding="utf-8") as f:
@@ -255,8 +325,8 @@ def main() -> None:
 
     repo_root = args.eval_config.resolve().parent.parent
     cohort_df = pd.read_csv(args.cohort_csv)
-    split_df = pd.read_csv(args.split_csv)
-    verify_zero_patient_leakage(split_df)
+    folds_path = args.split_csv if args.split_csv is not None else args.folds_csv
+    folds_df = pd.read_csv(folds_path)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     all_calib_rows: List[Dict[str, Any]] = []
@@ -267,10 +337,11 @@ def main() -> None:
             arm=arm,
             arch=args.arch,
             cohort_df=cohort_df,
-            split_df=split_df,
+            folds_df=folds_df,
             pred_root=args.pred_root,
             repo_root=repo_root,
             eval_cfg=eval_cfg,
+            smoke_test=bool(args.smoke_test),
         )
         out_csv = args.output_dir / f"master_audit_{arm}.csv"
         df_arm.to_csv(out_csv, index=False)
@@ -280,10 +351,15 @@ def main() -> None:
         n_ge90 = int(df_arm["dice_ge_090"].sum())
         n_sf15 = int(df_arm["silent_fail_15"].sum())
         n_sf25 = int(df_arm["silent_fail_25"].sum())
+        n_missed = int(df_arm["missed_lesion_peak_fg_prob"].notna().sum())
         documented_na_rows = int((df_arm["na_reason"] != "none").sum())
+        fp_mean_v = float(df_arm["fp_pred_conf_peak"].mean(skipna=True))
+        fn_mean_v = float(df_arm["fn_pred_conf_peak"].mean(skipna=True))
+
         summary[arm] = {
             "csv_path": str(out_csv),
             "n_rows": n_rows,
+            "n_folds_evaluated": int(df_arm["fold"].nunique()),
             "n_unique_patients": int(df_arm["patient_id"].nunique()),
             "mean_dice": round(float(df_arm["dice"].mean()), 4),
             "median_dice": round(float(df_arm["dice"].median()), 4),
@@ -294,8 +370,9 @@ def main() -> None:
             "silent_fail_25_rate_among_ge90": round(n_sf25 / n_ge90, 4) if n_ge90 > 0 else None,
             "mean_global_ece": round(float(df_arm["global_ece"].mean()), 5),
             "mean_foreground_ece": round(float(df_arm["foreground_ece"].mean()), 5),
-            "mean_fp_peak_prob": round(float(df_arm["fp_peak_prob"].mean(skipna=True)), 4),
-            "mean_fn_missed_peak_prob": round(float(df_arm["fn_missed_peak_prob"].mean(skipna=True)), 4),
+            "mean_fp_pred_conf_peak": round(fp_mean_v, 4) if np.isfinite(fp_mean_v) else None,
+            "mean_fn_pred_conf_peak": round(fn_mean_v, 4) if np.isfinite(fn_mean_v) else None,
+            "n_missed_lesions_dice_lt_010": n_missed,
             "documented_na_rows": documented_na_rows,
         }
 

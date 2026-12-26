@@ -2,6 +2,10 @@
 
 Reads strictly from `results/master_audit_*.csv` and `results/calibration_curves_source.csv`.
 Zero manually typed numbers anywhere in statistical tables or plotting code.
+All summary metrics, patient-cluster bootstrap 95% CIs, and failure-detection AUROC/AUPRC
+are reported strictly per loss arm (`dice` vs `dice_bce`) on out-of-fold test predictions
+(no non-independent cross-arm stacking/pooling). Cross-arm comparisons use paired Wilcoxon
+signed-rank tests and paired patient-cluster bootstrap 95% CIs.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
-from scipy.stats import mannwhitneyu, wilcoxon
+from scipy.stats import mannwhitneyu, rankdata, wilcoxon
 from sklearn.metrics import average_precision_score, roc_auc_score, roc_curve
 
 from src.utils.seeding import seed_everything
@@ -62,6 +66,41 @@ def patient_cluster_bootstrap_ci(
     return point, lo, hi, n_pat
 
 
+def paired_patient_cluster_bootstrap_diff_ci(
+    df_a: pd.DataFrame,
+    df_b: pd.DataFrame,
+    col: str,
+    n_resamples: int = 2000,
+    seed: int = 42,
+    alpha: float = 0.05,
+) -> Tuple[float, float, float, int]:
+    """Paired patient-level cluster bootstrap 95% CI for mean(arm_a[col] - arm_b[col])."""
+    a_sorted = df_a.sort_values("nodule_id").reset_index(drop=True)
+    b_sorted = df_b.sort_values("nodule_id").reset_index(drop=True)
+    assert list(a_sorted["nodule_id"]) == list(b_sorted["nodule_id"]), "Paired nodule_id mismatch!"
+
+    xa = a_sorted[col].to_numpy(dtype=np.float64)
+    xb = b_sorted[col].to_numpy(dtype=np.float64)
+    valid = np.isfinite(xa) & np.isfinite(xb)
+    if not np.any(valid):
+        return float("nan"), float("nan"), float("nan"), 0
+
+    paired_df = pd.DataFrame(
+        {
+            "patient_id": a_sorted["patient_id"].astype(str).to_numpy()[valid],
+            "_diff": (xa - xb)[valid],
+        }
+    )
+    return patient_cluster_bootstrap_ci(
+        paired_df,
+        lambda d: float(np.mean(d["_diff"])),
+        n_resamples=n_resamples,
+        seed=seed,
+        alpha=alpha,
+        cols=["_diff"],
+    )
+
+
 def safe_wilcoxon(x: np.ndarray, y: np.ndarray) -> Tuple[float, float, int]:
     """Paired Wilcoxon signed-rank test on finite paired observations."""
     mask = np.isfinite(x) & np.isfinite(y)
@@ -92,6 +131,7 @@ def run_cluster_bootstrap_summary(
     n_resamples: int,
     seed: int,
 ) -> pd.DataFrame:
+    """Compute per-arm patient-cluster bootstrap 95% CIs on strictly out-of-fold test predictions."""
     rows: List[Dict[str, Any]] = []
 
     def _safe_mean(col: str) -> Tuple[List[str], Callable[[Dict[str, np.ndarray]], float]]:
@@ -134,88 +174,103 @@ def run_cluster_bootstrap_summary(
             ["foreground_ece", "global_ece"],
             lambda d: float(np.mean(d["foreground_ece"].astype(np.float64) - d["global_ece"].astype(np.float64))),
         ),
-        ("mean_fp_peak_prob", *_safe_mean("fp_peak_prob")),
-        ("mean_fn_missed_peak_prob", *_safe_mean("fn_missed_peak_prob")),
-        ("mean_fp_vs_fn_peak_gap", *_safe_mean("fp_vs_fn_peak_gap")),
-        ("mean_fp_mean_prob", *_safe_mean("fp_mean_prob")),
-        ("mean_fn_missed_mean_prob", *_safe_mean("fn_missed_mean_prob")),
-        ("mean_fp_vs_fn_mean_gap", *_safe_mean("fp_vs_fn_mean_gap")),
+        ("mean_fp_pred_conf_peak", *_safe_mean("fp_pred_conf_peak")),
+        ("mean_fn_pred_conf_peak", *_safe_mean("fn_pred_conf_peak")),
+        ("mean_fp_vs_fn_pred_conf_peak_gap", *_safe_mean("fp_vs_fn_pred_conf_peak_gap")),
+        ("mean_fp_pred_conf_mean", *_safe_mean("fp_pred_conf_mean")),
+        ("mean_fn_pred_conf_mean", *_safe_mean("fn_pred_conf_mean")),
+        ("mean_fp_vs_fn_pred_conf_mean_gap", *_safe_mean("fp_vs_fn_pred_conf_mean_gap")),
+        ("mean_missed_lesion_peak_fg_prob", *_safe_mean("missed_lesion_peak_fg_prob")),
         ("mean_boundary_0_1mm_ece", *_safe_mean("boundary_distance_bin_0_1mm_ece")),
         ("mean_boundary_1_2mm_ece", *_safe_mean("boundary_distance_bin_1_2mm_ece")),
         ("mean_boundary_2_5mm_ece", *_safe_mean("boundary_distance_bin_2_5mm_ece")),
         ("mean_boundary_gt5mm_ece", *_safe_mean("boundary_distance_bin_gt5mm_ece")),
+        ("mean_tta_volume_rel_var", *_safe_mean("tta_volume_rel_var")),
+        ("mean_mc_dropout_volume_rel_var", *_safe_mean("mc_dropout_volume_rel_var")),
     ]
 
-    for arm, df_full in dfs.items():
-        subsets = [("heldout_val_test", df_full), ("strict_test_only", df_full[df_full["split"] == "test"])]
-        for sub_name, sub_df in subsets:
-            for m_idx, (m_name, req_cols, fn) in enumerate(metric_specs):
-                pt, lo, hi, n_pat = patient_cluster_bootstrap_ci(
-                    sub_df, fn, n_resamples=n_resamples, seed=seed + m_idx, cols=req_cols
-                )
-                rows.append(
-                    {
-                        "arm": arm,
-                        "eval_subset": sub_name,
-                        "metric": m_name,
-                        "n_nodules": int(len(sub_df)),
-                        "n_patients": n_pat,
-                        "n_dice_ge_090": int((sub_df["dice_ge_090"] == True).sum()),  # noqa: E712
-                        "estimate": round(pt, 6) if math.isfinite(pt) else float("nan"),
-                        "ci95_low": round(lo, 6) if math.isfinite(lo) else float("nan"),
-                        "ci95_high": round(hi, 6) if math.isfinite(hi) else float("nan"),
-                    }
-                )
+    for arm, df_oof in dfs.items():
+        for m_idx, (m_name, req_cols, fn) in enumerate(metric_specs):
+            pt, lo, hi, n_pat = patient_cluster_bootstrap_ci(
+                df_oof, fn, n_resamples=n_resamples, seed=seed + m_idx, cols=req_cols
+            )
+            rows.append(
+                {
+                    "arm": arm,
+                    "eval_subset": "oof_test",
+                    "metric": m_name,
+                    "n_nodules": int(len(df_oof)),
+                    "n_patients": n_pat,
+                    "n_dice_ge_090": int((df_oof["dice_ge_090"] == True).sum()),  # noqa: E712
+                    "estimate": round(pt, 6) if math.isfinite(pt) else float("nan"),
+                    "ci95_low": round(lo, 6) if math.isfinite(lo) else float("nan"),
+                    "ci95_high": round(hi, 6) if math.isfinite(hi) else float("nan"),
+                }
+            )
     return pd.DataFrame(rows)
 
 
-def run_hypothesis_tests(dfs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+def run_hypothesis_tests(
+    dfs: Dict[str, pd.DataFrame],
+    n_resamples: int = 2000,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Run paired cross-arm (Wilcoxon + paired patient-cluster bootstrap) and within-arm tests."""
     rows: List[Dict[str, Any]] = []
     df_d = dfs["dice"].sort_values("nodule_id").reset_index(drop=True)
     df_b = dfs["dice_bce"].sort_values("nodule_id").reset_index(drop=True)
     assert list(df_d["nodule_id"]) == list(df_b["nodule_id"]), "Nodule ordering mismatch between arms!"
 
-    # 1. Paired Wilcoxon signed-rank: Dice vs Dice+BCE per nodule
+    # 1. Cross-arm paired Wilcoxon signed-rank + paired patient-cluster bootstrap 95% CI: Dice vs Dice+BCE
     paired_cols = [
         "dice",
         "abs_volume_error_pct",
         "signed_volume_error_pct",
         "global_ece",
         "foreground_ece",
-        "fp_peak_prob",
-        "fn_missed_peak_prob",
-        "fp_vs_fn_peak_gap",
-        "fp_vs_fn_mean_gap",
+        "fp_pred_conf_peak",
+        "fn_pred_conf_peak",
+        "fp_vs_fn_pred_conf_peak_gap",
+        "fp_vs_fn_pred_conf_mean_gap",
         "boundary_distance_bin_0_1mm_ece",
         "boundary_shell_entropy",
+        "tta_volume_rel_var",
+        "mc_dropout_volume_rel_var",
     ]
-    for col in paired_cols:
+    for c_idx, col in enumerate(paired_cols):
         x = df_d[col].to_numpy(dtype=np.float64)
         y = df_b[col].to_numpy(dtype=np.float64)
         stat, pval, n = safe_wilcoxon(x, y)
         mask = np.isfinite(x) & np.isfinite(y)
+        mean_diff, diff_lo, diff_hi, _ = paired_patient_cluster_bootstrap_diff_ci(
+            df_d, df_b, col=col, n_resamples=n_resamples, seed=seed + 500 + c_idx
+        )
         rows.append(
             {
                 "comparison": "dice_vs_dice_bce_paired",
                 "arm": "dice_vs_dice_bce",
                 "metric": col,
-                "test_name": "Wilcoxon signed-rank (paired)",
+                "test_name": "Wilcoxon signed-rank + paired patient-cluster bootstrap",
                 "n_group1": n,
                 "n_group2": n,
                 "median_group1": round(float(np.median(x[mask])), 6) if n > 0 else float("nan"),
                 "median_group2": round(float(np.median(y[mask])), 6) if n > 0 else float("nan"),
                 "median_diff": round(float(np.median(x[mask] - y[mask])), 6) if n > 0 else float("nan"),
+                "paired_mean_diff": round(mean_diff, 6) if math.isfinite(mean_diff) else float("nan"),
+                "paired_diff_ci95_low": round(diff_lo, 6) if math.isfinite(diff_lo) else float("nan"),
+                "paired_diff_ci95_high": round(diff_hi, 6) if math.isfinite(diff_hi) else float("nan"),
                 "statistic": round(stat, 4) if math.isfinite(stat) else float("nan"),
                 "p_value": pval,
             }
         )
 
-    # 2. Within-nodule paired Wilcoxon: FP vs FN confidence AND Foreground vs Global ECE
+    # 2. Within-nodule paired Wilcoxon per arm: FP vs FN predicted-class error conf & ECE hierarchy
     for arm, df in dfs.items():
         for label, c1, c2 in [
-            ("fp_peak_vs_fn_missed_peak", "fp_peak_prob", "fn_missed_peak_prob"),
-            ("fp_mean_vs_fn_missed_mean", "fp_mean_prob", "fn_missed_mean_prob"),
+            ("fp_pred_conf_peak_vs_fn_pred_conf_peak", "fp_pred_conf_peak", "fn_pred_conf_peak"),
+            ("fp_pred_conf_mean_vs_fn_pred_conf_mean", "fp_pred_conf_mean", "fn_pred_conf_mean"),
             ("foreground_ece_vs_global_ece", "foreground_ece", "global_ece"),
+            ("boundary_0_1mm_vs_foreground_ece", "boundary_distance_bin_0_1mm_ece", "foreground_ece"),
             ("boundary_0_1mm_vs_gt5mm_ece", "boundary_distance_bin_0_1mm_ece", "boundary_distance_bin_gt5mm_ece"),
         ]:
             x = df[c1].to_numpy(dtype=np.float64)
@@ -233,6 +288,9 @@ def run_hypothesis_tests(dfs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
                     "median_group1": round(float(np.median(x[mask])), 6) if n > 0 else float("nan"),
                     "median_group2": round(float(np.median(y[mask])), 6) if n > 0 else float("nan"),
                     "median_diff": round(float(np.median(x[mask] - y[mask])), 6) if n > 0 else float("nan"),
+                    "paired_mean_diff": round(float(np.mean(x[mask] - y[mask])), 6) if n > 0 else float("nan"),
+                    "paired_diff_ci95_low": float("nan"),
+                    "paired_diff_ci95_high": float("nan"),
                     "statistic": round(stat, 4) if math.isfinite(stat) else float("nan"),
                     "p_value": pval,
                 }
@@ -255,7 +313,12 @@ def run_hypothesis_tests(dfs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
                     "n_group2": n2,
                     "median_group1": round(float(np.nanmedian(x)), 6) if n1 > 0 else float("nan"),
                     "median_group2": round(float(np.nanmedian(y)), 6) if n2 > 0 else float("nan"),
-                    "median_diff": round(float(np.nanmedian(x) - np.nanmedian(y)), 6) if (n1 > 0 and n2 > 0) else float("nan"),
+                    "median_diff": (
+                        round(float(np.nanmedian(x) - np.nanmedian(y)), 6) if (n1 > 0 and n2 > 0) else float("nan")
+                    ),
+                    "paired_mean_diff": float("nan"),
+                    "paired_diff_ci95_low": float("nan"),
+                    "paired_diff_ci95_high": float("nan"),
                     "statistic": round(stat, 4) if math.isfinite(stat) else float("nan"),
                     "p_value": pval,
                 }
@@ -269,7 +332,7 @@ def run_failure_detection_audit(
     n_resamples: int,
     seed: int,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Evaluate AUROC and AUPRC of native confidence vs boundary-aware / variance predictors."""
+    """Evaluate AUROC and AUPRC strictly per loss arm (no non-independent arm pooling)."""
     predictors: List[Tuple[str, str, Callable[[pd.DataFrame], np.ndarray]]] = [
         (
             "native_mean_foreground_confidence",
@@ -297,24 +360,24 @@ def run_failure_detection_audit(
             lambda d: np.abs(d["signed_boundary_shell_probability_asymmetry"].to_numpy(dtype=np.float64)),
         ),
         (
-            "tta_volume_variance",
-            "tta_volume_variance (relative)",
-            lambda d: d["tta_volume_variance"].to_numpy(dtype=np.float64),
+            "tta_volume_rel_var",
+            "tta_volume_rel_var (Var / Mean^2)",
+            lambda d: d["tta_volume_rel_var"].to_numpy(dtype=np.float64),
         ),
         (
-            "mc_dropout_volume_variance",
-            "mc_dropout_volume_variance (relative)",
-            lambda d: d["mc_dropout_volume_variance"].to_numpy(dtype=np.float64),
+            "mc_dropout_volume_rel_var",
+            "mc_dropout_volume_rel_var (Var / Mean^2)",
+            lambda d: d["mc_dropout_volume_rel_var"].to_numpy(dtype=np.float64),
         ),
     ]
 
     det_rows: List[Dict[str, Any]] = []
     roc_rows: List[Dict[str, Any]] = []
 
+    # Strictly per-arm evaluation only (no stacking/pooling of same nodules across arms)
     arm_sets: List[Tuple[str, pd.DataFrame]] = [
         ("dice", dfs["dice"]),
         ("dice_bce", dfs["dice_bce"]),
-        ("pooled_both_arms", pd.concat([dfs["dice"], dfs["dice_bce"]], ignore_index=True)),
     ]
 
     for arm_label, df_arm in arm_sets:
@@ -322,7 +385,7 @@ def run_failure_detection_audit(
             ("dice_ge_090", df_arm[df_arm["dice_ge_090"] == True].copy(), "silent_fail_15"),  # noqa: E712
             ("dice_ge_090", df_arm[df_arm["dice_ge_090"] == True].copy(), "silent_fail_25"),  # noqa: E712
             ("dice_ge_085", df_arm[df_arm["dice"] >= 0.85].copy(), "abs_vol_err_gt_15"),
-            ("all_heldout", df_arm.copy(), "abs_vol_err_gt_15"),
+            ("all_oof_test", df_arm.copy(), "abs_vol_err_gt_15"),
         ]
         for sub_name, sub_df, target_name in subsets:
             if target_name == "abs_vol_err_gt_15":
@@ -365,8 +428,6 @@ def run_failure_detection_audit(
                 sub_valid["_y"] = y_v.astype(np.int8)
                 sub_valid["_s"] = s_v.astype(np.float64)
 
-                from scipy.stats import rankdata
-
                 def _auroc(d: Dict[str, np.ndarray]) -> float:
                     yv = d["_y"]
                     sv = d["_s"]
@@ -396,7 +457,6 @@ def run_failure_detection_audit(
                     rec_prev = np.r_[0.0, rec[:-1]]
                     return float(np.sum((rec - rec_prev) * prec))
 
-                # Point estimates cross-checked against sklearn
                 auroc_sk = float(roc_auc_score(y_v, s_v))
                 auprc_sk = float(average_precision_score(y_v, s_v))
 
@@ -448,7 +508,21 @@ def run_failure_detection_audit(
                         }
                     )
 
-    return pd.DataFrame(det_rows), pd.DataFrame(roc_rows)
+    roc_columns = [
+        "arm",
+        "subset",
+        "target",
+        "predictor",
+        "predictor_label",
+        "n_total",
+        "n_pos",
+        "auroc",
+        "auprc",
+        "fpr",
+        "tpr",
+        "threshold",
+    ]
+    return pd.DataFrame(det_rows), pd.DataFrame(roc_rows, columns=roc_columns)
 
 
 def _format_p(p: float) -> str:
@@ -457,6 +531,13 @@ def _format_p(p: float) -> str:
     if p < 1e-4:
         return f"p = {p:.1e}"
     return f"p = {p:.4f}"
+
+
+def _lookup_p(df_hyp: pd.DataFrame, arm: str, comparison: str) -> float:
+    sub = df_hyp[(df_hyp["arm"] == arm) & (df_hyp["comparison"] == comparison)]
+    if len(sub) == 0:
+        return float("nan")
+    return float(sub["p_value"].iloc[0])
 
 
 def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, Any]) -> Dict[str, str]:
@@ -482,7 +563,6 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
     df_bce = pd.read_csv(results_dir / "master_audit_dice_bce.csv")
     df_calib = pd.read_csv(results_dir / "calibration_curves_source.csv")
     df_hyp = pd.read_csv(results_dir / "stats_hypothesis_tests.csv")
-    df_det = pd.read_csv(results_dir / "stats_failure_detection.csv")
     df_roc = pd.read_csv(results_dir / "figure4_roc_source.csv")
 
     saved_paths: Dict[str, str] = {}
@@ -494,11 +574,10 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
     for ax, (arm_title, df_a, color_main) in zip(
         axes,
         [
-            ("Pure Dice Loss (Primary Audit Arm)", df_dice, pal["dice"]),
-            ("Dice + BCE Loss (Calibration Control)", df_bce, pal["dice_bce"]),
+            ("Pure Dice Loss (Out-of-Fold Test)", df_dice, pal["dice"]),
+            ("Dice + BCE Loss (Out-of-Fold Test)", df_bce, pal["dice_bce"]),
         ],
     ):
-        # Shaded high-Dice silent-failure zone (Dice >= 0.90, |err| > 15%)
         ymax = max(55.0, float(np.nanpercentile(np.abs(df_a["signed_volume_error_pct"]), 98)) * 1.15)
         ax.axvspan(0.90, 1.01, color="#FADBD8", alpha=0.35, zorder=0, label="High-Dice zone (Dice >= 0.90)")
         ax.axhline(15.0, color=pal["silent_15"], linestyle="--", linewidth=1.2, label="±15% repeatability threshold")
@@ -556,8 +635,8 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
         r25 = (100.0 * n_sf25 / n_ge90) if n_ge90 > 0 else 0.0
 
         stats_box = (
-            f"n = {n_tot} nodules ({df_a['patient_id'].nunique()} pts)\n"
-            f"Dice >= 0.90: {n_ge90}/{n_tot} ({100.0 * n_ge90 / n_tot:.1f}%)\n"
+            f"OOF test n = {n_tot} nodules ({df_a['patient_id'].nunique()} pts)\n"
+            f"Dice >= 0.90: {n_ge90}/{n_tot} ({100.0 * n_ge90 / max(1, n_tot):.1f}%)\n"
             f"Silent fail >15%: {n_sf15}/{n_ge90} ({r15:.1f}%)\n"
             f"Silent fail >25%: {n_sf25}/{n_ge90} ({r25:.1f}%)"
         )
@@ -578,7 +657,7 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
         ax.legend(loc="lower left", fontsize=7.8, framealpha=0.9)
 
     axes[0].set_ylabel("Signed Physical Volume Error (%) = (V_pred - V_gt) / V_gt × 100")
-    fig.suptitle("Figure 1: High-Dice Silent Volumetry Failure Across Controlled Loss Arms", fontsize=12.5, fontweight="bold")
+    fig.suptitle("Figure 1: High-Dice Silent Volumetry Failure Across Controlled Loss Arms (5-Fold OOF)", fontsize=12.2, fontweight="bold")
     fig.text(
         0.5,
         0.01,
@@ -594,118 +673,145 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
     saved_paths["fig1"] = str(p1)
 
     # ------------------------------------------------------------------
-    # Figure 2: FP-Peak vs FN-Missed Confidence & Global vs Foreground ECE Gap
+    # Figure 2: Predicted-Class FP vs FN Error Confidence ([0.5, 1.0]) &
+    #           Global vs 5 mm Foreground vs 0-1 mm Boundary ECE
     # ------------------------------------------------------------------
-    fig, axes = plt.subplots(1, 2, figsize=(12.2, 5.4))
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.6))
+    rng_jit = np.random.default_rng(42)
 
-    # Panel A: FP peak vs FN missed peak distributions
+    # Panel A: fp_pred_conf_peak vs fn_pred_conf_peak (both on [0.5, 1.0])
     ax_a = axes[0]
-    positions = [1, 2, 3.5, 4.5]
+    positions = [1.0, 2.0, 3.5, 4.5]
     series_list = [
-        df_dice["fp_peak_prob"].dropna().to_numpy(),
-        df_dice["fn_missed_peak_prob"].dropna().to_numpy(),
-        df_bce["fp_peak_prob"].dropna().to_numpy(),
-        df_bce["fn_missed_peak_prob"].dropna().to_numpy(),
+        df_dice["fp_pred_conf_peak"].dropna().to_numpy(dtype=np.float64),
+        df_dice["fn_pred_conf_peak"].dropna().to_numpy(dtype=np.float64),
+        df_bce["fp_pred_conf_peak"].dropna().to_numpy(dtype=np.float64),
+        df_bce["fn_pred_conf_peak"].dropna().to_numpy(dtype=np.float64),
     ]
     colors_a = [pal["dice"], "#F1948A", pal["dice_bce"], "#85C1E9"]
-    bp = ax_a.boxplot(
-        series_list,
-        positions=positions,
-        widths=0.55,
-        patch_artist=True,
-        showfliers=False,
-        medianprops=dict(color="black", linewidth=1.6),
-    )
-    for patch, col in zip(bp["boxes"], colors_a):
-        patch.set_facecolor(col)
-        patch.set_alpha(0.75)
-    rng_jit = np.random.default_rng(42)
-    for pos, vals, col in zip(positions, series_list, colors_a):
-        jit = rng_jit.uniform(-0.14, 0.14, size=len(vals))
-        ax_a.scatter(pos + jit, vals, color=col, alpha=0.55, s=18, edgecolors="#2C3E50", linewidths=0.3)
 
-    ax_a.axhline(0.5, color="#555555", linestyle="--", linewidth=1.0, label="Decision threshold (0.5)")
+    non_empty_pos = [p for p, s in zip(positions, series_list) if len(s) > 0]
+    non_empty_ser = [s for s in series_list if len(s) > 0]
+    non_empty_col = [c for c, s in zip(colors_a, series_list) if len(s) > 0]
+
+    if non_empty_ser:
+        bp = ax_a.boxplot(
+            non_empty_ser,
+            positions=non_empty_pos,
+            widths=0.55,
+            patch_artist=True,
+            showfliers=False,
+            medianprops=dict(color="black", linewidth=1.6),
+        )
+        for patch, col in zip(bp["boxes"], non_empty_col):
+            patch.set_facecolor(col)
+            patch.set_alpha(0.75)
+        for pos, vals, col in zip(non_empty_pos, non_empty_ser, non_empty_col):
+            jit = rng_jit.uniform(-0.14, 0.14, size=len(vals))
+            ax_a.scatter(pos + jit, vals, color=col, alpha=0.55, s=18, edgecolors="#2C3E50", linewidths=0.3)
+
+    ax_a.axhline(0.5, color="#555555", linestyle="--", linewidth=1.0, label="Decision threshold (0.50)")
     ax_a.set_xticks(positions)
     ax_a.set_xticklabels(
         [
-            f"Dice\nFP Peak\n(n={len(series_list[0])})",
-            f"Dice\nFN Missed\n(n={len(series_list[1])})",
-            f"Dice+BCE\nFP Peak\n(n={len(series_list[2])})",
-            f"Dice+BCE\nFN Missed\n(n={len(series_list[3])})",
+            f"Dice\nFP Conf\nP(fg)\n(n={len(series_list[0])})",
+            f"Dice\nFN Conf\n1-P(fg)\n(n={len(series_list[1])})",
+            f"Dice+BCE\nFP Conf\nP(fg)\n(n={len(series_list[2])})",
+            f"Dice+BCE\nFN Conf\n1-P(fg)\n(n={len(series_list[3])})",
         ],
-        fontsize=8.5,
+        fontsize=8.2,
     )
-    ax_a.set_ylabel("Connected-Component Peak Predicted Probability")
-    ax_a.set_ylim(-0.02, 1.12)
-    ax_a.set_title("A. Asymmetric Boundary Confidence Inversion (FP vs FN)", fontweight="bold")
+    ax_a.set_ylabel("Predicted-Class Error Confidence (Peak in [0.5, 1.0])")
+    ax_a.set_ylim(0.48, 1.08)
+    ax_a.set_title("A. Predicted-Class Error Confidence: FP vs FN ([0.5, 1.0])", fontweight="bold")
+    ax_a.legend(loc="lower right", fontsize=8.0, framealpha=0.9)
 
-    p_d_fpfn = float(
-        df_hyp[(df_hyp["arm"] == "dice") & (df_hyp["comparison"] == "fp_peak_vs_fn_missed_peak")]["p_value"].iloc[0]
-    )
-    p_b_fpfn = float(
-        df_hyp[(df_hyp["arm"] == "dice_bce") & (df_hyp["comparison"] == "fp_peak_vs_fn_missed_peak")]["p_value"].iloc[0]
-    )
-    ax_a.text(1.5, 1.04, f"Wilcoxon {_format_p(p_d_fpfn)}", ha="center", fontsize=8.3, fontweight="bold")
-    ax_a.text(4.0, 1.04, f"Wilcoxon {_format_p(p_b_fpfn)}", ha="center", fontsize=8.3, fontweight="bold")
+    p_d_fpfn = _lookup_p(df_hyp, "dice", "fp_pred_conf_peak_vs_fn_pred_conf_peak")
+    p_b_fpfn = _lookup_p(df_hyp, "dice_bce", "fp_pred_conf_peak_vs_fn_pred_conf_peak")
+    ax_a.text(1.5, 1.035, f"Wilcoxon {_format_p(p_d_fpfn)}", ha="center", fontsize=8.2, fontweight="bold")
+    ax_a.text(4.0, 1.035, f"Wilcoxon {_format_p(p_b_fpfn)}", ha="center", fontsize=8.2, fontweight="bold")
 
-    # Panel B: Global ECE vs 5mm Foreground-ROI ECE
+    # Panel B: Global ECE vs 5 mm Foreground ECE vs 0-1 mm Boundary ECE
     ax_b = axes[1]
-    pos_b = [1, 2, 3.5, 4.5]
+    pos_b = [1.0, 2.0, 3.0, 4.5, 5.5, 6.5]
     ece_series = [
-        df_dice["global_ece"].to_numpy(),
-        df_dice["foreground_ece"].to_numpy(),
-        df_bce["global_ece"].to_numpy(),
-        df_bce["foreground_ece"].to_numpy(),
+        df_dice["global_ece"].dropna().to_numpy(dtype=np.float64),
+        df_dice["foreground_ece"].dropna().to_numpy(dtype=np.float64),
+        df_dice["boundary_distance_bin_0_1mm_ece"].dropna().to_numpy(dtype=np.float64),
+        df_bce["global_ece"].dropna().to_numpy(dtype=np.float64),
+        df_bce["foreground_ece"].dropna().to_numpy(dtype=np.float64),
+        df_bce["boundary_distance_bin_0_1mm_ece"].dropna().to_numpy(dtype=np.float64),
     ]
-    colors_b = ["#D5DBDB", pal["dice"], "#D5DBDB", pal["dice_bce"]]
-    bp_b = ax_b.boxplot(
-        ece_series,
-        positions=pos_b,
-        widths=0.55,
-        patch_artist=True,
-        showfliers=False,
-        medianprops=dict(color="black", linewidth=1.6),
-    )
-    for patch, col in zip(bp_b["boxes"], colors_b):
-        patch.set_facecolor(col)
-        patch.set_alpha(0.8)
-    for pos, vals, col in zip(pos_b, ece_series, colors_b):
-        jit = rng_jit.uniform(-0.14, 0.14, size=len(vals))
-        ax_b.scatter(pos + jit, vals, color=col, alpha=0.55, s=18, edgecolors="#2C3E50", linewidths=0.3)
+    colors_b = ["#D5DBDB", "#F1948A", pal["dice"], "#D5DBDB", "#85C1E9", pal["dice_bce"]]
+
+    nb_pos = [p for p, s in zip(pos_b, ece_series) if len(s) > 0]
+    nb_ser = [s for s in ece_series if len(s) > 0]
+    nb_col = [c for c, s in zip(colors_b, ece_series) if len(s) > 0]
+
+    if nb_ser:
+        bp_b = ax_b.boxplot(
+            nb_ser,
+            positions=nb_pos,
+            widths=0.55,
+            patch_artist=True,
+            showfliers=False,
+            medianprops=dict(color="black", linewidth=1.6),
+        )
+        for patch, col in zip(bp_b["boxes"], nb_col):
+            patch.set_facecolor(col)
+            patch.set_alpha(0.8)
+        for pos, vals, col in zip(nb_pos, nb_ser, nb_col):
+            jit = rng_jit.uniform(-0.14, 0.14, size=len(vals))
+            ax_b.scatter(pos + jit, vals, color=col, alpha=0.50, s=15, edgecolors="#2C3E50", linewidths=0.3)
 
     ax_b.set_xticks(pos_b)
     ax_b.set_xticklabels(
         [
-            f"Dice\nGlobal ECE\n(n={len(df_dice)})",
-            f"Dice\n5mm FG ECE\n(n={len(df_dice)})",
-            f"Dice+BCE\nGlobal ECE\n(n={len(df_bce)})",
-            f"Dice+BCE\n5mm FG ECE\n(n={len(df_bce)})",
+            f"Dice\nGlobal\n(n={len(ece_series[0])})",
+            f"Dice\n5mm FG\n(n={len(ece_series[1])})",
+            f"Dice\n0–1mm Bnd\n(n={len(ece_series[2])})",
+            f"Dice+BCE\nGlobal\n(n={len(ece_series[3])})",
+            f"Dice+BCE\n5mm FG\n(n={len(ece_series[4])})",
+            f"Dice+BCE\n0–1mm Bnd\n(n={len(ece_series[5])})",
         ],
-        fontsize=8.5,
+        fontsize=8.0,
     )
     ax_b.set_ylabel("Expected Calibration Error (ECE)")
-    ax_b.set_title("B. Background Masking: Global vs 5 mm Foreground ECE", fontweight="bold")
+    ax_b.set_title("B. Calibration Collapse: Global vs 5 mm FG vs 0–1 mm Boundary ECE", fontweight="bold")
 
-    p_d_ece = float(
-        df_hyp[(df_hyp["arm"] == "dice") & (df_hyp["comparison"] == "foreground_ece_vs_global_ece")]["p_value"].iloc[0]
+    p_d_ece = _lookup_p(df_hyp, "dice", "foreground_ece_vs_global_ece")
+    p_b_ece = _lookup_p(df_hyp, "dice_bce", "foreground_ece_vs_global_ece")
+    p_d_bnd = _lookup_p(df_hyp, "dice", "boundary_0_1mm_vs_foreground_ece")
+    p_b_bnd = _lookup_p(df_hyp, "dice_bce", "boundary_0_1mm_vs_foreground_ece")
+    max_ece = max((float(np.max(s)) for s in nb_ser), default=0.1)
+    ymax_b = max(0.08, max_ece * 1.18)
+    ax_b.set_ylim(-0.005, ymax_b)
+    ax_b.text(
+        2.0,
+        ymax_b * 0.91,
+        f"FG vs Global: {_format_p(p_d_ece)}\n0–1mm vs FG: {_format_p(p_d_bnd)}",
+        ha="center",
+        fontsize=7.6,
+        fontweight="bold",
     )
-    p_b_ece = float(
-        df_hyp[(df_hyp["arm"] == "dice_bce") & (df_hyp["comparison"] == "foreground_ece_vs_global_ece")]["p_value"].iloc[0]
+    ax_b.text(
+        5.5,
+        ymax_b * 0.91,
+        f"FG vs Global: {_format_p(p_b_ece)}\n0–1mm vs FG: {_format_p(p_b_bnd)}",
+        ha="center",
+        fontsize=7.6,
+        fontweight="bold",
     )
-    ymax_b = max(float(df_dice["foreground_ece"].max()), float(df_bce["foreground_ece"].max())) * 1.15
-    ax_b.set_ylim(-0.005, max(0.05, ymax_b))
-    ax_b.text(1.5, ymax_b * 0.93, f"Wilcoxon {_format_p(p_d_ece)}", ha="center", fontsize=8.3, fontweight="bold")
-    ax_b.text(4.0, ymax_b * 0.93, f"Wilcoxon {_format_p(p_b_ece)}", ha="center", fontsize=8.3, fontweight="bold")
 
     fig.suptitle(
-        "Figure 2: Asymmetric Boundary Confidence Inversion and Global-vs-Foreground Calibration Collapse",
+        "Figure 2: Predicted-Class FP vs FN Error Confidence and Boundary Calibration Collapse",
         fontsize=12.0,
         fontweight="bold",
     )
     fig.text(
         0.5,
         0.01,
-        "Source CSVs: results/master_audit_dice.csv, results/master_audit_dice_bce.csv & results/stats_hypothesis_tests.csv.",
+        "Source CSVs: results/master_audit_dice.csv, results/master_audit_dice_bce.csv & results/stats_hypothesis_tests.csv (out-of-fold test).",
         ha="center",
         fontsize=8.2,
         color="#444444",
@@ -778,7 +884,7 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
     saved_paths["fig3"] = str(p3)
 
     # ------------------------------------------------------------------
-    # Figure 4: ROC Curves Comparing Failure Detectors on High-Dice Cases
+    # Figure 4: Per-Arm ROC Curves Comparing Failure Detectors (Unpooled)
     # ------------------------------------------------------------------
     fig, axes = plt.subplots(1, 2, figsize=(12.2, 5.4), sharey=True)
     det_palette = {
@@ -787,20 +893,22 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
         "pred_boundary_shell_entropy": ("#E74C3C", "-.", 2.1, "Pred Boundary-Shell Entropy (GT-free)"),
         "surface_to_volume_ratio": ("#1F618D", "-", 1.8, "Surface-to-Volume Ratio"),
         "signed_boundary_shell_probability_asymmetry": ("#8E44AD", ":", 1.9, "|Boundary Shell Prob Asymmetry|"),
-        "tta_volume_variance": ("#D68910", "-", 1.9, "TTA Volume Variance"),
-        "mc_dropout_volume_variance": ("#1E8449", "--", 2.1, "MC-Dropout Volume Variance"),
+        "tta_volume_rel_var": ("#D68910", "-", 1.9, "TTA Vol. Rel. Var (Var/Mean²)"),
+        "mc_dropout_volume_rel_var": ("#1E8449", "--", 2.1, "MC-Dropout Vol. Rel. Var (Var/Mean²)"),
     }
 
     panel_specs = [
         ("dice", "dice_ge_090", "silent_fail_15", "A. Pure Dice Arm (Dice >= 0.90, >15% Silent Fail)"),
         ("dice_bce", "dice_ge_090", "silent_fail_15", "B. Dice + BCE Arm (Dice >= 0.90, >15% Silent Fail)"),
     ]
-    # If an individual arm has 0 silent failures at >15% among Dice >= 0.90, fall back transparently to
-    # all_heldout >15% volume error on that panel and clearly state the exact subset in the title.
     for ax, (arm_k, sub_k, tgt_k, panel_title) in zip(axes, panel_specs):
-        sub_roc = df_roc[(df_roc["arm"] == arm_k) & (df_roc["subset"] == sub_k) & (df_roc["target"] == tgt_k)]
+        sub_roc = (
+            df_roc[(df_roc["arm"] == arm_k) & (df_roc["subset"] == sub_k) & (df_roc["target"] == tgt_k)]
+            if len(df_roc) > 0
+            else pd.DataFrame()
+        )
         active_sub, active_tgt, active_title = sub_k, tgt_k, panel_title
-        if len(sub_roc) == 0:
+        if len(sub_roc) == 0 and len(df_roc) > 0:
             active_sub = "dice_ge_085"
             active_tgt = "abs_vol_err_gt_15"
             sub_roc = df_roc[
@@ -810,50 +918,61 @@ def generate_figures(results_dir: Path, figures_dir: Path, fig_cfg: Dict[str, An
             n_ge90_arm = int((df_dice if arm_k == "dice" else df_bce)["dice_ge_090"].sum())
             active_title = (
                 f"{arm_short}: High-Dice Sensitivity Band (Dice >= 0.85, >15% Err)\n"
-                f"[Strict Dice >= 0.90 had 0/{n_ge90_arm} >15% failures]"
+                f"[Strict Dice >= 0.90 had single-class subset (n={n_ge90_arm})]"
             )
             if len(sub_roc) == 0:
-                active_sub = "all_heldout"
+                active_sub = "all_oof_test"
                 sub_roc = df_roc[
                     (df_roc["arm"] == arm_k) & (df_roc["subset"] == active_sub) & (df_roc["target"] == active_tgt)
                 ]
-                active_title = f"{arm_short}: All Held-Out (>15% Vol Error)"
+                active_title = f"{arm_short}: All OOF Test (>15% Vol Error)"
 
         ax.plot([0, 1], [0, 1], linestyle="--", color="#BDC3C7", linewidth=1.0, label="Chance (AUROC = 0.50)")
         n_tot = int(sub_roc["n_total"].iloc[0]) if len(sub_roc) > 0 else 0
         n_pos = int(sub_roc["n_pos"].iloc[0]) if len(sub_roc) > 0 else 0
 
-        for pred_key, (col, ls, lw, short_lab) in det_palette.items():
-            p_roc = sub_roc[sub_roc["predictor"] == pred_key]
-            if len(p_roc) == 0:
-                continue
-            auc_v = float(p_roc["auroc"].iloc[0])
-            ap_v = float(p_roc["auprc"].iloc[0])
-            ax.plot(
-                p_roc["fpr"],
-                p_roc["tpr"],
-                color=col,
-                linestyle=ls,
-                linewidth=lw,
-                label=f"{short_lab} (AUC={auc_v:.2f}, AP={ap_v:.2f})",
+        if len(sub_roc) > 0:
+            for pred_key, (col, ls, lw, short_lab) in det_palette.items():
+                p_roc = sub_roc[sub_roc["predictor"] == pred_key]
+                if len(p_roc) == 0:
+                    continue
+                auc_v = float(p_roc["auroc"].iloc[0])
+                ap_v = float(p_roc["auprc"].iloc[0])
+                ax.plot(
+                    p_roc["fpr"],
+                    p_roc["tpr"],
+                    color=col,
+                    linestyle=ls,
+                    linewidth=lw,
+                    label=f"{short_lab} (AUC={auc_v:.2f}, AP={ap_v:.2f})",
+                )
+        else:
+            ax.text(
+                0.5,
+                0.5,
+                "Single-class subset\n(no ROC curve defined)",
+                ha="center",
+                va="center",
+                fontsize=9.5,
+                color="#7F8C8D",
             )
 
         ax.set_title(f"{active_title}\n[n={n_tot}, positives={n_pos}]", fontweight="bold", fontsize=9.8)
         ax.set_xlabel("False Positive Rate (1 - Specificity)")
         ax.set_xlim(-0.02, 1.02)
         ax.set_ylim(-0.02, 1.04)
-        ax.legend(loc="lower right", fontsize=7.6, framealpha=0.92)
+        ax.legend(loc="lower right", fontsize=7.4, framealpha=0.92)
 
     axes[0].set_ylabel("True Positive Rate (Sensitivity)")
     fig.suptitle(
-        "Figure 4: Detecting High-Dice Silent Volumetry Failures — Native Confidence vs Boundary & Variance Predictors",
-        fontsize=11.8,
+        "Figure 4: Detecting Volumetry Failures Separately Per Loss Arm — Native Confidence vs Boundary & Rel. Var. Predictors",
+        fontsize=11.4,
         fontweight="bold",
     )
     fig.text(
         0.5,
         0.01,
-        "Source CSVs: results/figure4_roc_source.csv & results/stats_failure_detection.csv (patient-cluster bootstrap CIs in table).",
+        "Source CSVs: results/figure4_roc_source.csv & results/stats_failure_detection.csv (strictly per-arm OOF test; patient-cluster bootstrap CIs in table).",
         ha="center",
         fontsize=8.2,
         color="#444444",
@@ -893,7 +1012,7 @@ def main() -> None:
     boot_csv = args.results_dir / "stats_cluster_bootstrap.csv"
     boot_df.to_csv(boot_csv, index=False)
 
-    hyp_df = run_hypothesis_tests(dfs)
+    hyp_df = run_hypothesis_tests(dfs, n_resamples=n_resamples, seed=seed)
     hyp_csv = args.results_dir / "stats_hypothesis_tests.csv"
     hyp_df.to_csv(hyp_csv, index=False)
 
