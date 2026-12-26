@@ -1,4 +1,6 @@
 # Silent Volumetry Failure and Asymmetric Confidence Inversion in High-Dice Lung Nodule Segmentation
+**Preprint:** [Read the full manuscript (PDF)](paper/manuscript.pdf) | [LaTeX source](paper/manuscript.tex)
+
 
 A complete, reproducible, solo medical-imaging ML research benchmark built on public LIDC-IDRI 3D lung nodule CT scans with multi-radiologist 50% consensus masks, real native DICOM physical voxel spacing, and strictly out-of-fold **5-fold patient-level cross-validation**.
 
